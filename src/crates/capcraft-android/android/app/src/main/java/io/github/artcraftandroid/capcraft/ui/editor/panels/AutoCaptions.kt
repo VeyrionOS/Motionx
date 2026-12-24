@@ -149,10 +149,8 @@ private fun languageOf(m: SpeechModel): String = when (m.id) {
 }
 
 /**
- * Auto captions, laid out as the reference's sheet over a dimmed preview: what is heard, the
- * spoken language, a look for the captions, and one Generate button. Everything runs on the
- * phone; a model is downloaded the first time it is chosen. With [lyrics] it is Auto lyrics: the
- * voice is cleaned out of the music first, so what is sung is heard.
+ * Auto captions: spoken language selector, caption style presets, and one Generate button.
+ * Runs 100% offline on the device using pre-installed local models. With [lyrics] it is Auto lyrics.
  */
 @Composable
 fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
@@ -163,8 +161,6 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
     var look by remember { mutableIntStateOf(0) }
     var job by remember { mutableStateOf<Pair<String, Float>?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
-    // set by a finished download, so generating follows on its own
-    var then by remember { mutableStateOf(false) }
     val existing = remember(vm.timeline?.revision) { runCatching { vm.session?.captionCount()?.toInt() }.getOrNull() ?: 0 }
     var replace by remember { mutableStateOf(true) }
 
@@ -206,7 +202,6 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
                         vm.panel = null
                         vm.message = "Captions added"
                     } else {
-                        then = true
                         refresh++
                     }
                 }
@@ -234,12 +229,6 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
                 if (lyrics) s.autoLyrics(m.id, replace && existing > 0, listener) else s.autoCaptions(m.id, replace && existing > 0, listener)
             }
                 .onFailure { e -> launch(Dispatchers.Main) { job = null; vm.message = e.userMessage } }
-        }
-    }
-    LaunchedEffect(models) {
-        if (then && models.getOrNull(model)?.downloaded == true) {
-            then = false
-            generate()
         }
     }
 

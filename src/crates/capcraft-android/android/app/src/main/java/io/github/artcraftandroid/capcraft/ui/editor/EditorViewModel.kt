@@ -10,6 +10,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import io.github.artcraftandroid.capcraft.CapCraftApplication
 import io.github.artcraftandroid.capcraft.core.ClipView
 import io.github.artcraftandroid.capcraft.core.MobileSession
 import io.github.artcraftandroid.capcraft.core.RowKind
@@ -28,6 +29,9 @@ import io.github.artcraftandroid.capcraft.engine.toBitmap
 import io.github.artcraftandroid.capcraft.engine.userMessage
 import io.github.artcraftandroid.capcraft.ui.editor.panels.autoAdjustments
 import io.github.artcraftandroid.capcraft.ui.editor.panels.layCollage
+import java.io.File
+import kotlin.math.max
+import kotlin.math.roundToLong
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -35,15 +39,24 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Which tools the bottom bar shows. */
+/** Which tools the workspace deck shows. */
 sealed interface DockLevel {
     /** Nothing selected: the top level. */
     data object Root : DockLevel
-    /** A group of the top level opened (Audio, Text, Effects...). */
+    /** A category group opened (Audio, Text, Effects...). */
     data class Group(val id: String) : DockLevel
 }
 
-/** A tool panel over the timeline. */
+/** Live autosave status shown inside the studio header. */
+enum class SaveState {
+    IDLE,
+    DIRTY,
+    SAVING,
+    SAVED,
+    ERROR,
+}
+
+/** A tool inspector panel over the timeline/deck. */
 sealed interface Panel {
     /** Normal speed, or the speed curves. */
     data class Speed(val curve: Boolean = false) : Panel
@@ -117,10 +130,16 @@ private const val LINKAGE_EXTRA = "capcraftLinkage"
 /** The file in a project's folder that marks it a photo project. */
 const val PHOTO_MARK = "photo.txt"
 
+/** Lightweight marker written while an editing session is open; present on next open if interrupted. */
+const val RECOVERY_MARK = ".session-active"
+
 class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app) {
     var session: MobileSession? by mutableStateOf(null)
         private set
     var timeline: TimelineView? by mutableStateOf(null)
+        private set
+    /** Cached off the UI thread so the Dock never locks the session during composition. */
+    var isCollage by mutableStateOf(false)
         private set
     /** The time under the playhead, in microseconds. */
     var playhead by mutableLongStateOf(0L)
@@ -128,8 +147,19 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         private set
     var selected: String? by mutableStateOf(null)
     var dock: List<DockLevel> by mutableStateOf(listOf(DockLevel.Root))
-    /** The second level a selected clip's tool opened in the bottom bar ("speed", "transform"), or none. */
+    /** Active category on the Motionx 2-tier workspace deck. */
+    var activeCategory by mutableStateOf("cut")
+    /** The second level a selected clip's tool opened ("speed", "transform", "effects", "removebg"), or none. */
     var clipLevel: String? by mutableStateOf(null)
+    /** Safe-frame / rule-of-thirds overlay on the preview monitor. */
+    var showGuides by mutableStateOf(false)
+    /** Autosave state badge in the studio header. */
+    var saveState by mutableStateOf(SaveState.IDLE)
+        private set
+    var lastSavedAtMs by mutableLongStateOf(0L)
+        private set
+    var recoveredFromCrash by mutableStateOf(false)
+        private set
 
     /**
      * Linkage: what sits over a main clip follows it along the main track. The switch is the same for
@@ -148,6 +178,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         runCatching { io.github.artcraftandroid.capcraft.core.setLinkage(on) }
         message = if (on) "Elements follow the main track" else "Elements stay where they are"
     }
+
     var panel: Panel? by mutableStateOf(null)
     var message: String? by mutableStateOf(null)
     /** A long operation in progress, shown over the editor ("Importing"). */
@@ -157,11 +188,11 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
     var editingCover by mutableStateOf(false)
     /** The time the cover was chosen at (the first frame until one is), kept beside the project. */
     var coverAt by mutableLongStateOf(
-        runCatching { java.io.File(path, "cover-time.txt").readText().trim().toLong() }.getOrDefault(0L),
+        runCatching { File(path, "cover-time.txt").readText().trim().toLong() }.getOrDefault(0L),
     )
-    /** How tall the timeline is drawn: panels cover it and the bottom bar. */
+    /** How tall the timeline is drawn: inspector panels cover it and the deck. */
     var timelineHeight by mutableStateOf(EditorMetrics.TimelineHeight)
-    /** The height the preview, the play bar and the timeline share, under the top bar. */
+    /** The height the preview, transport bar and timeline share, under the top bar. */
     var areaHeight by mutableStateOf(androidx.compose.ui.unit.Dp(0f))
     /** While set, a tap on the preview picks a colour (RGB) for it instead of selecting. */
     var pickColor: ((Int) -> Unit)? by mutableStateOf(null)
@@ -169,17 +200,44 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
     @Volatile var lastFrame: android.graphics.Bitmap? = null
 
     private var saveJob: Job? = null
+    @Volatile private var closed = false
+    @Volatile private var dirty = false
+
+    private val recoveryFile: File get() = File(path, RECOVERY_MARK)
+
+    private fun refreshCollageFlag(s: MobileSession?) {
+        if (s == null) {
+            isCollage = false
+            return
+        }
+        viewModelScope.launch {
+            val flag = withContext(Threads.commands) { runCatching { s.collage() != null }.getOrDefault(false) }
+            isCollage = flag
+        }
+    }
 
     fun open(incoming: List<Uri>, then: String? = null) {
         if (session != null) return
         viewModelScope.launch {
+            val hadCrashMark = withContext(Threads.commands) { recoveryFile.exists() }
             val opened = withContext(Threads.commands) { runCatching { MobileSession.open(path) } }
             opened.onFailure { fail(it); return@launch }
             val s = opened.getOrThrow()
             session = s
-            timeline = withContext(Threads.commands) { s.view() }
+            val view = withContext(Threads.commands) { s.view() }
+            timeline = view
+            isCollage = withContext(Threads.commands) { runCatching { s.collage() != null }.getOrDefault(false) }
+            withContext(Threads.commands) {
+                runCatching { recoveryFile.writeText(System.currentTimeMillis().toString()) }
+            }
+            if (hadCrashMark && view.durationUs > 0L) {
+                recoveredFromCrash = true
+                message = "Recovered previous session"
+            }
+            saveState = SaveState.SAVED
+            lastSavedAtMs = System.currentTimeMillis()
             // a photo project opened again exports a picture, as it did when it was made
-            if (java.io.File(path, PHOTO_MARK).exists()) {
+            if (File(path, PHOTO_MARK).exists()) {
                 photoTab = true
                 exportPhoto = true
                 exportGif = false
@@ -219,6 +277,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
             busy = null
             result.onSuccess { v ->
                 timeline = v
+                isCollage = true
                 scheduleSave()
                 if (v.rows.flatMap { it.clips }.all { it.kind == "image" }) {
                     markPhoto()
@@ -230,10 +289,10 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         }
     }
 
-    /** Marks this project a photo project, for the Projects list's Photo shelf and its icon. */
+    /** Marks this project a photo project, for the Library's Photo filter and its icon. */
     private fun markPhoto() {
         photoTab = true
-        runCatching { java.io.File(path, PHOTO_MARK).writeText("photo") }
+        runCatching { File(path, PHOTO_MARK).writeText("photo") }
     }
 
     /**
@@ -244,7 +303,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
     private fun startAutoCut(uris: List<Uri>) {
         val s = session ?: return
         viewModelScope.launch {
-            busy = "Making your video"
+            busy = "Building sequence"
             val result = withContext(Threads.commands) {
                 runCatching {
                     val ids = uris.take(20).map { uri -> s.import(Media.importUri(getApplication(), path, uri).absolutePath).id }
@@ -262,7 +321,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
                         }
                     }
                     val looks = listOf("concat.dissolve", "concat.zoom-transition", "capcraft.fade-white", "concat.slide", "concat.blur-dissolve", "concat.push")
-                    val batch = org.json.JSONArray()
+                    val batch = JSONArray()
                     view.rows.first { it.kind == RowKind.MAIN }.clips.drop(1).forEachIndexed { i, c ->
                         batch.put(
                             JSONObject().put("op", "updateClip").put("clipId", c.id)
@@ -277,7 +336,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
             result.onSuccess { v ->
                 timeline = v
                 scheduleSave()
-                message = "Your video is ready - change anything you like"
+                message = "Sequence ready — refine any cut"
             }.onFailure { fail(it) }
         }
     }
@@ -291,7 +350,6 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
             val w = c.mediaWidth.toInt()
             val h = c.mediaHeight.toInt()
             if (w > 0 && h > 0) {
-                // the longer side at 1920, both even, as the engine's frames are
                 val k = 1920.0 / maxOf(w, h)
                 val fw = ((w * k).toInt() / 2 * 2).coerceAtLeast(2)
                 val fh = ((h * k).toInt() / 2 * 2).coerceAtLeast(2)
@@ -321,8 +379,8 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
                 message = "The photo is already well lit"
                 return@launch
             }
-            val chain = clipJson(c.id)?.optJSONArray("videoEffects") ?: org.json.JSONArray()
-            val next = org.json.JSONArray()
+            val chain = clipJson(c.id)?.optJSONArray("videoEffects") ?: JSONArray()
+            val next = JSONArray()
             var merged = false
             for (i in 0 until chain.length()) {
                 val link = JSONObject(chain.getJSONObject(i).toString())
@@ -336,7 +394,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
             }
             if (!merged) next.put(JSONObject().put("id", "concat.adjust").put("params", light))
             patch(c.id, JSONObject().put("videoEffects", next))
-            message = "Lighting fixed"
+            message = "Lighting balanced"
         }
     }
 
@@ -349,12 +407,13 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
                 timeline = v
                 if (select != null) selected = select(v)
                 if (selected != null && clip(selected!!) == null) selected = null
+                refreshCollageFlag(s)
                 scheduleSave()
             }.onFailure { fail(it) }
         }
     }
 
-    /** Undoes one step, or redoes one ([back] false), and says which, as the reference does ("Undo: Split"). */
+    /** Undoes one step, or redoes one ([back] false), and says which ("Undo: Split"). */
     fun step(back: Boolean) {
         val s = session ?: return
         viewModelScope.launch {
@@ -367,10 +426,20 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
             result.onSuccess { (name, v) ->
                 timeline = v
                 if (selected != null && clip(selected!!) == null) selected = null
+                refreshCollageFlag(s)
                 scheduleSave()
                 if (name.isNotEmpty()) message = (if (back) "Undo: " else "Redo: ") + name
             }.onFailure { fail(it) }
         }
+    }
+
+    /** Moves the playhead by [delta] frames using the project's actual FPS. */
+    fun stepFrame(delta: Int) {
+        val t = timeline ?: return
+        val num = t.fpsNum.coerceAtLeast(1L).toDouble()
+        val den = t.fpsDen.coerceAtLeast(1L).toDouble()
+        val frameUs = (1_000_000.0 * den / num).roundToLong().coerceAtLeast(1000L)
+        scrub(playhead + delta * frameUs)
     }
 
     /** A `.cube` table picked on the phone made a filter of the user's own, named after the file; [then] gets its id. */
@@ -382,8 +451,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
                     val app = getApplication<Application>()
                     val name = Media.displayName(app.contentResolver, uri)
                     if (!name.endsWith(".cube", ignoreCase = true)) throw IllegalArgumentException("Choose a .cube file")
-                    // copied under its own name, which the look takes; the engine keeps its own copy
-                    val file = java.io.File(java.io.File(app.cacheDir, "looks").apply { mkdirs() }, Media.safeName(name))
+                    val file = File(File(app.cacheDir, "looks").apply { mkdirs() }, Media.safeName(name))
                     app.contentResolver.openInputStream(uri)?.use { input -> file.outputStream().use { input.copyTo(it) } }
                         ?: throw IllegalStateException("Could not read the file.")
                     try {
@@ -426,8 +494,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
 
     /** A shape of the engine's own ([kind] as it names them) at the playhead for three seconds, selected. */
     fun addShape(kind: String, name: String) {
-        val s = session ?: return
-        val style = org.json.JSONObject().put("kind", kind).put("size", 0.25).put("fill", "#ffffff")
+        val style = JSONObject().put("kind", kind).put("size", 0.25).put("fill", "#ffffff")
         if (kind == "line" || kind == "arrow") style.put("fill", "").put("stroke", "#ffffff").put("strokeWidth", 0.01)
         edit(select = { it.createdId.ifEmpty { null } }) { addShape(playhead, 3_000_000, style.toString(), name) }
     }
@@ -469,18 +536,16 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
             "transcript" -> panel = Panel.Transcript
             "soundfx" -> panel = Panel.SoundFx
             "retouch" -> mainClipAtPlayhead()?.let { selected = it.id; panel = Panel.Retouch }
-            // a photo to edit: the frame its own shape, and the export a picture
             "photo" -> photoFrame()
             "lighting" -> {
                 photoFrame()
                 lightUp()
             }
-            // a still from a video: the export a picture of the frame under the playhead
             "framecapture" -> {
                 photoTab = true
                 exportPhoto = true
                 exportGif = false
-                message = "Stop on the frame you want, then Export"
+                message = "Stop on the frame you want, then Render"
             }
             "record" -> panel = Panel.Voiceover
         }
@@ -565,12 +630,11 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
             playhead = t
         }
         if (!isPlaying() && playing) {
-            // the player stopped by itself (end of sound, an error)
             playing = false
         }
     }
 
-    /** When the playhead was last scrubbed ([android.os.SystemClock.uptimeMillis]): the monitor reads the light scrub copies until it rests. */
+    /** When the playhead was last scrubbed ([android.os.SystemClock.uptimeMillis]). */
     var scrubbedAt = 0L
         private set
 
@@ -583,20 +647,22 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         viewModelScope.launch(Threads.commands) { runCatching { seek(playhead) } }
     }
 
-    /** The export settings (the top bar's chip shows the resolution). */
+    /** Export settings (shared between the top bar badge, ExportSheet, and ExportScreen). */
     var exportResolution: Int? by mutableStateOf(null)
     var exportFps by mutableStateOf(30)
-    /** The bitrate chosen, megabits a second, or null for the one suggested for the video. */
+    /** The bitrate chosen, megabits a second, or null for the suggested bitrate. */
     var exportMbps: Int? by mutableStateOf(null)
-    /** The export settings sheet is down. */
+    /** Encode output as H.265/HEVC instead of H.264. */
+    var exportHevc by mutableStateOf(false)
+    /** The export settings panel is open. */
     var exportSheet by mutableStateOf(false)
-    /** The export makes a GIF rather than a video. */
+    /** Export as looping GIF rather than MP4 video. */
     var exportGif by mutableStateOf(false)
-    /** The export a still of the frame under the playhead, as a picture, rather than a video or GIF. */
+    /** Export the frame under the playhead as a JPEG photo. */
     var exportPhoto by mutableStateOf(false)
-    /** The export sheet offers Photo: in a photo project or one opened to capture a frame, as the reference's video projects offer only video and GIF. */
+    /** Offers the Photo export tab in photo/frame-capture workflows. */
     var photoTab by mutableStateOf(false)
-    /** The sound clip the Sounds page's choice takes the place of, when it was opened by Replace. */
+    /** The sound clip the Sounds page's choice replaces when opened via Replace. */
     var replacingSound by mutableStateOf<String?>(null)
     /** A GIF's short side in pixels. */
     var gifSize by mutableStateOf(320)
@@ -638,7 +704,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
 
     private var captionsRead: Pair<ULong?, Set<String>> = null to emptySet()
 
-    /** The titles that are the timeline's captions, by id: made by Auto captions, Enter captions or a caption file. */
+    /** The titles that are the timeline's captions, by id. */
     val captions: Set<String>
         get() {
             val revision = timeline?.revision
@@ -665,23 +731,23 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
     /** Sets the beats of the file behind a clip (null or empty takes them off), as one undo step. */
     fun setBeats(mediaId: String, marks: List<Double>?) {
         val all = JSONObject()
-        beats.forEach { (id, list) -> if (id != mediaId) all.put(id, org.json.JSONArray(list)) }
-        if (!marks.isNullOrEmpty()) all.put(mediaId, org.json.JSONArray(marks.sorted()))
+        beats.forEach { (id, list) -> if (id != mediaId) all.put(id, JSONArray(list)) }
+        if (!marks.isNullOrEmpty()) all.put(mediaId, JSONArray(marks.sorted()))
         command(JSONObject().put("op", "setTimelineExtra").put("key", BEATS).put("value", if (all.length() == 0) JSONObject.NULL else all))
     }
 
     /** Puts the sound package [id] on [clip]'s sound, or takes it off, saying which. */
     fun toggleCleaner(clip: ClipView, id: String, name: String) {
         val j = clipJson(clip.id) ?: return
-        val old = j.optJSONArray("filters") ?: org.json.JSONArray()
-        val next = org.json.JSONArray()
+        val old = j.optJSONArray("filters") ?: JSONArray()
+        val next = JSONArray()
         var had = false
         for (i in 0 until old.length()) {
             val link = old.getJSONObject(i)
             if (link.optString("id") == id) had = true else next.put(link)
         }
         if (!had) {
-            val all = org.json.JSONArray().put(JSONObject().put("id", id).put("params", JSONObject()))
+            val all = JSONArray().put(JSONObject().put("id", id).put("params", JSONObject()))
             for (i in 0 until next.length()) all.put(next.getJSONObject(i))
             patch(clip.id, JSONObject().put("filters", all))
         } else {
@@ -698,7 +764,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         command(
             JSONObject().put("op", "setTrackFlag").put("trackId", main.trackId).put("flag", "muted").put("value", !main.muted),
         )
-        message = if (main.muted) "Clip audio on" else "Clip audio muted"
+        message = if (main.muted) "Main audio on" else "Main audio muted"
     }
 
     fun switchToOverlay(clip: ClipView) = edit(select = { clip.id }) { toOverlay(clip.id) }
@@ -729,8 +795,8 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
     /** Frees what sits over main clip [clip] from it, or ties it back, as one undo step. */
     fun toggleUnlinked(clip: ClipView) {
         val note = linkageNote()
-        val ids = note.optJSONArray("unlinked") ?: org.json.JSONArray()
-        val next = org.json.JSONArray()
+        val ids = note.optJSONArray("unlinked") ?: JSONArray()
+        val next = JSONArray()
         var had = false
         for (i in 0 until ids.length()) ids.optString(i).let { if (it == clip.id) had = true else next.put(it) }
         if (!had) next.put(clip.id)
@@ -804,7 +870,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
     }
 
     /** A sticker picture (already in the project's media folder) placed at the playhead and selected. */
-    fun addSticker(file: java.io.File) {
+    fun addSticker(file: File) {
         val s = session ?: return
         viewModelScope.launch {
             val result = withContext(Threads.commands) {
@@ -816,7 +882,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
     }
 
     /** A drawing (a frame-sized picture) placed over the video at the playhead, where it was drawn. */
-    fun addDrawing(file: java.io.File) {
+    fun addDrawing(file: File) {
         val s = session ?: return
         viewModelScope.launch {
             val result = withContext(Threads.commands) {
@@ -839,7 +905,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
      * A finished voice-over recording (or any sound file, its sound alone) placed on an audio row at
      * [atUs]; [then] gets the new clip's id once it is on the timeline.
      */
-    fun addRecording(file: java.io.File, atUs: Long, then: ((String) -> Unit)? = null) {
+    fun addRecording(file: File, atUs: Long, then: ((String) -> Unit)? = null) {
         val s = session ?: return
         viewModelScope.launch {
             val result = withContext(Threads.commands) {
@@ -882,12 +948,33 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
             return ((w * scale).toInt() / 2 * 2) to ((h * scale).toInt() / 2 * 2)
         }
 
-    /** Every picture on the main track scaled to fill the frame (cropping), or back to fitting it. */
+    /**
+     * Scales every main-track clip to fill (crop) the canvas aspect ratio when [fill] is true,
+     * or resets to fit (1.0) when false.
+     */
     fun fillAll(fill: Boolean) {
-        val main = timeline?.rows?.firstOrNull { it.kind == RowKind.MAIN } ?: return
-        val batch = org.json.JSONArray()
-        main.clips.forEach { c -> batch.put(JSONObject().put("op", "setClipTransform").put("clipId", c.id).put("scale", if (fill) 1.0 else 1.0)) }
+        val t = timeline ?: return
+        val main = t.rows.firstOrNull { it.kind == RowKind.MAIN } ?: return
+        if (main.clips.isEmpty()) return
+        val canvasAspect = t.width.toDouble() / t.height.toDouble().coerceAtLeast(1.0)
+        val batch = JSONArray()
+        main.clips.forEach { c ->
+            val scale = if (!fill) {
+                1.0
+            } else {
+                val cw = c.mediaWidth.toDouble()
+                val ch = c.mediaHeight.toDouble()
+                if (cw > 0.0 && ch > 0.0) {
+                    val clipAspect = cw / ch
+                    max(canvasAspect / clipAspect, clipAspect / canvasAspect).coerceIn(1.0, 8.0)
+                } else {
+                    1.0
+                }
+            }
+            batch.put(JSONObject().put("op", "setClipTransform").put("clipId", c.id).put("scale", scale))
+        }
         edit { applyBatch(batch.toString()) }
+        message = if (fill) "Filled frame" else "Fit to frame"
     }
 
     // the captions as SubRip, between being written and the user saying where they go
@@ -895,7 +982,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
 
     /**
      * The timeline's captions written as SubRip; [save] then asks where, from a name made as an
-     * export's is. A timeline with no captions says so instead.
+     * export's is.
      */
     fun exportCaptions(save: (String) -> Unit) {
         val s = session ?: return
@@ -931,7 +1018,6 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
                 runCatching {
                     val bytes = getApplication<Application>().contentResolver.openInputStream(uri)?.use { it.readBytes() }
                         ?: error("Could not read the file.")
-                    // caption files are small; anything big is not one
                     if (bytes.size > 4 shl 20) error("That file is too big to be captions.")
                     s.importCaptions(String(bytes, Charsets.UTF_8))
                 }
@@ -947,31 +1033,75 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
     fun applyView(view: TimelineView, select: String? = null) {
         timeline = view
         if (select != null) selected = select
+        refreshCollageFlag(session)
         scheduleSave()
     }
 
     /** Shows a failure and logs it. */
     private fun fail(error: Throwable) {
-        android.util.Log.w("CapCraft", "edit failed", error)
+        android.util.Log.w("Motionx", "edit failed", error)
         message = error.userMessage
     }
 
     private fun scheduleSave() {
+        dirty = true
+        saveState = SaveState.DIRTY
         saveJob?.cancel()
         saveJob = viewModelScope.launch {
-            delay(800)
-            withContext(Threads.commands) { runCatching { session?.save() } }
+            delay(650)
+            saveNowInternal()
         }
     }
 
-    /** Writes the project now. */
-    suspend fun saveNow() {
-        saveJob?.cancel()
-        withContext(Threads.commands) { runCatching { session?.save() } }
+    private suspend fun saveNowInternal() {
+        val s = session ?: return
+        saveState = SaveState.SAVING
+        val ok = withContext(Threads.commands) {
+            runCatching {
+                s.save()
+                recoveryFile.writeText(System.currentTimeMillis().toString())
+            }.isSuccess
+        }
+        if (ok) {
+            dirty = false
+            saveState = SaveState.SAVED
+            lastSavedAtMs = System.currentTimeMillis()
+        } else {
+            saveState = SaveState.ERROR
+        }
     }
 
-    /** Saves now and lets the player go; a project left with nothing on it is deleted. */
+    /** Writes the project immediately (e.g. before backgrounding). */
+    suspend fun saveNow() {
+        saveJob?.cancel()
+        saveNowInternal()
+    }
+
+    /**
+     * Triggers an immediate save on the application-lifetime scope so ON_STOP never drops writes
+     * when Compose cancels its local coroutine scope.
+     */
+    fun flushInBackground(onCover: (suspend () -> Unit)? = null) {
+        saveJob?.cancel()
+        val app = getApplication<Application>() as? CapCraftApplication
+        val s = session ?: return
+        val scope = app?.appScope ?: viewModelScope
+        saveState = SaveState.SAVING
+        scope.launch {
+            onCover?.let { runCatching { it() } }
+            val ok = runCatching {
+                s.save()
+                recoveryFile.writeText(System.currentTimeMillis().toString())
+            }.isSuccess
+            dirty = !ok
+            saveState = if (ok) SaveState.SAVED else SaveState.ERROR
+            if (ok) lastSavedAtMs = System.currentTimeMillis()
+        }
+    }
+
+    /** Saves cleanly, clears the crash-recovery marker, and releases playback; empty projects are removed. */
     suspend fun close() {
+        closed = true
         saveJob?.cancel()
         val empty = timeline?.rows?.all { it.clips.isEmpty() } ?: false
         withContext(Threads.commands) {
@@ -981,15 +1111,34 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
                 runCatching { io.github.artcraftandroid.capcraft.core.deleteProject(path) }
             } else {
                 runCatching { session?.save() }
+                runCatching { recoveryFile.delete() }
             }
+            dirty = false
         }
     }
 
     override fun onCleared() {
         super.onCleared()
-        runCatching { session?.save() }
-        runCatching { clearPlayback() }
-        session?.destroy()
+        val s = session ?: return
+        val wasClosed = closed
+        val wasDirty = dirty
+        val app = getApplication<Application>() as? CapCraftApplication
+        if (app != null) {
+            // Save off the main thread before destroying the native session.
+            app.appScope.launch(Threads.commands) {
+                if (wasDirty || !wasClosed) {
+                    runCatching { s.save() }
+                }
+                if (wasClosed) {
+                    runCatching { recoveryFile.delete() }
+                }
+                runCatching { clearPlayback() }
+                runCatching { s.destroy() }
+            }
+        } else {
+            runCatching { clearPlayback() }
+            runCatching { s.destroy() }
+        }
     }
 
     class Factory(private val app: Application, private val path: String) : ViewModelProvider.Factory {

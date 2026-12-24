@@ -245,8 +245,8 @@ fun PreviewOverlay(vm: EditorViewModel, modifier: Modifier) {
                     }
                     val picker = vm.pickColor
                     if (!moved && picker != null) {
-                        // the colour under the finger, from the frame on screen
-                        vm.lastFrame?.let { frame ->
+                        // Guard against empty/recycled frame bitmaps before reading pixels
+                        vm.lastFrame?.takeIf { !it.isRecycled && it.width > 0 && it.height > 0 && w > 0f && h > 0f }?.let { frame ->
                             val px = (down.position.x / w * frame.width).toInt().coerceIn(0, frame.width - 1)
                             val py = (down.position.y / h * frame.height).toInt().coerceIn(0, frame.height - 1)
                             picker(frame.getPixel(px, py) and 0xFFFFFF)
@@ -255,7 +255,6 @@ fun PreviewOverlay(vm: EditorViewModel, modifier: Modifier) {
                     } else if (moved) {
                         vm.endGesture()
                     } else {
-                        // a tap: what is under the finger, or nothing
                         val hit = boxes.firstOrNull { inside(it, down.position, w, h) }
                         if (hit == null) vm.select(null) else if (hit.clipId != vm.selected) vm.select(hit.clipId)
                     }
@@ -264,10 +263,9 @@ fun PreviewOverlay(vm: EditorViewModel, modifier: Modifier) {
                 }
             },
     ) {
-        // the middle lines a dragged picture is held on
         val (upright, level) = guides
-        if (upright) drawLine(Palette.Accent, Offset(size.width / 2, 0f), Offset(size.width / 2, size.height), 1.dp.toPx())
-        if (level) drawLine(Palette.Accent, Offset(0f, size.height / 2), Offset(size.width, size.height / 2), 1.dp.toPx())
+        if (upright) drawLine(Palette.SignalAmber, Offset(size.width / 2, 0f), Offset(size.width / 2, size.height), 1.2.dp.toPx())
+        if (level) drawLine(Palette.SignalAmber, Offset(0f, size.height / 2), Offset(size.width, size.height / 2), 1.2.dp.toPx())
         val shown = live ?: boxes.firstOrNull { it.clipId == selected } ?: return@Canvas
         if (shown.clipId != selected) return@Canvas
         val pts = corners(shown, size.width, size.height)
@@ -276,20 +274,22 @@ fun PreviewOverlay(vm: EditorViewModel, modifier: Modifier) {
             pts.drop(1).forEach { lineTo(it.x, it.y) }
             close()
         }
-        // a main-track clip is marked by a quiet border; anything above it gets the white frame and corners
+        // Motionx architectural selection frame: subtle hairline + crisp vermilion corner brackets
         if (vm.selectedRow == io.github.artcraftandroid.capcraft.core.RowKind.MAIN) {
-            drawPath(path, Color(0xCC7A8082), style = Stroke(2.dp.toPx()))
+            drawPath(path, Palette.Accent.copy(alpha = 0.45f), style = Stroke(1.2.dp.toPx()))
+            drawBrackets(pts, Palette.Accent, 14.dp.toPx(), 2.5.dp.toPx())
         } else {
-            drawPath(path, Color.White, style = Stroke(1.5.dp.toPx()))
+            drawPath(path, Color.White.copy(alpha = 0.72f), style = Stroke(1.dp.toPx()))
+            drawBrackets(pts, Palette.Accent, 12.dp.toPx(), 2.2.dp.toPx())
             val text = vm.clip(shown.clipId)?.kind == "text"
-            val r = 12.5f.dp.toPx()
-            val icon = 14.dp.toPx()
-            // a title's top right edits it; a sticker's animates it
+            val r = 12.dp.toPx()
+            val icon = 13.dp.toPx()
             val second = if (text) editIcon else if (sticker(vm, shown.clipId)) animateIcon else null
             listOf(deleteIcon, second, turnIcon, copyIcon).forEachIndexed { i, painter ->
                 if (painter == null) return@forEachIndexed
                 val at = pts[i]
-                drawCircle(Color(0xFF161616), r, at)
+                drawCircle(Palette.Chrome, r, at)
+                drawCircle(Palette.Accent, r, at, style = Stroke(1.dp.toPx()))
                 translate(at.x - icon / 2, at.y - icon / 2) {
                     with(painter) {
                         draw(androidx.compose.ui.geometry.Size(icon, icon), colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(Color.White))
@@ -297,6 +297,28 @@ fun PreviewOverlay(vm: EditorViewModel, modifier: Modifier) {
                 }
             }
         }
+    }
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawBrackets(
+    pts: List<Offset>,
+    color: Color,
+    arm: Float,
+    stroke: Float,
+) {
+    if (pts.size < 4) return
+    for (i in 0..3) {
+        val p = pts[i]
+        val prev = pts[(i + 3) % 4]
+        val next = pts[(i + 1) % 4]
+        val d1 = prev - p
+        val d2 = next - p
+        val l1 = d1.getDistance().coerceAtLeast(1f)
+        val l2 = d2.getDistance().coerceAtLeast(1f)
+        val a = p + d1 * (arm.coerceAtMost(l1 * 0.45f) / l1)
+        val b = p + d2 * (arm.coerceAtMost(l2 * 0.45f) / l2)
+        drawLine(color, p, a, strokeWidth = stroke)
+        drawLine(color, p, b, strokeWidth = stroke)
     }
 }
 

@@ -9,6 +9,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -38,7 +39,7 @@ import io.github.artcraftandroid.capcraft.ui.Palette
 import io.github.artcraftandroid.capcraft.ui.Type
 import kotlinx.coroutines.delay
 
-/** A list of actions sliding up from the bottom, with a Cancel row. */
+/** A structured action drawer with architectural corners and hairline dividers. */
 @Composable
 fun ActionSheet(
     title: String? = null,
@@ -52,38 +53,31 @@ fun ActionSheet(
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color(0xB3000000))
+            .background(Color(0xB8000000))
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss),
         contentAlignment = Alignment.BottomCenter,
     ) {
         AnimatedVisibility(
             visibleState = shown,
-            enter = slideInVertically(tween(220)) { it },
-            exit = slideOutVertically(tween(180)) { it },
+            enter = slideInVertically(tween(200)) { it },
+            exit = slideOutVertically(tween(150)) { it },
         ) {
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
+                    .padding(horizontal = 10.dp, vertical = 10.dp)
+                    .navigationBarsPadding()
+                    .clip(RoundedCornerShape(12.dp))
                     .background(Palette.Panel)
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
-                    .navigationBarsPadding(),
+                    .border(1.dp, Palette.Divider, RoundedCornerShape(12.dp))
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
             ) {
-                Box(
-                    Modifier
-                        .align(Alignment.CenterHorizontally)
-                        .padding(top = 10.dp, bottom = 4.dp)
-                        .padding(horizontal = 16.dp)
-                        .height(4.dp)
-                        .widthIn(min = 36.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(Palette.DockBack),
-                )
+                Box(Modifier.fillMaxWidth().height(2.dp).background(Palette.Accent))
                 if (title != null || body != null) {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp)) {
                         title?.let { Text(it, style = Type.BodyStrong, maxLines = 1) }
                         body?.let {
-                            Spacer(Modifier.height(6.dp))
+                            Spacer(Modifier.height(4.dp))
                             Text(it, style = Type.Small)
                         }
                     }
@@ -94,16 +88,16 @@ fun ActionSheet(
                         Modifier
                             .fillMaxWidth()
                             .clickable { onDismiss(); action() }
-                            .padding(horizontal = 20.dp, vertical = 15.dp),
+                            .padding(horizontal = 18.dp, vertical = 14.dp),
                     ) {
                         Text(label, style = Type.Body.copy(color = if (label in destructive) Palette.Danger else Palette.Text))
                     }
+                    Divider()
                 }
-                Box(Modifier.fillMaxWidth().height(8.dp).background(Palette.Black))
                 Box(
-                    Modifier.fillMaxWidth().clickable(onClick = onDismiss).padding(vertical = 15.dp),
+                    Modifier.fillMaxWidth().background(Palette.Chrome).clickable(onClick = onDismiss).padding(vertical = 14.dp),
                     contentAlignment = Alignment.Center,
-                ) { Text("Cancel", style = Type.Body) }
+                ) { Text("Cancel", style = Type.BodyStrong.copy(color = Palette.TextSecondary)) }
             }
         }
     }
@@ -111,10 +105,10 @@ fun ActionSheet(
 
 @Composable
 fun Divider(modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxWidth().height(0.5.dp).background(Palette.Divider))
+    Box(modifier.fillMaxWidth().height(0.75.dp).background(Palette.Divider))
 }
 
-/** A centred dialog with a message, optional content, and Cancel / [confirm] buttons. */
+/** A crisp studio confirmation dialog. */
 @Composable
 fun ConfirmDialog(
     text: String,
@@ -128,21 +122,24 @@ fun ConfirmDialog(
         Column(
             Modifier
                 .widthIn(max = 320.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .background(Palette.Panel),
+                .clip(RoundedCornerShape(10.dp))
+                .background(Palette.Panel)
+                .border(1.dp, Palette.Rim, RoundedCornerShape(10.dp)),
         ) {
-            Column(Modifier.padding(start = 22.dp, end = 22.dp, top = 24.dp, bottom = 20.dp)) {
+            Box(Modifier.fillMaxWidth().height(2.dp).background(if (destructive) Palette.Danger else Palette.Accent))
+            Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 18.dp)) {
                 Text(text, style = Type.BodyStrong.copy(textAlign = TextAlign.Center), modifier = Modifier.fillMaxWidth())
                 content?.let {
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(14.dp))
                     it()
                 }
             }
             Divider()
-            Row(Modifier.fillMaxWidth().height(50.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+            Row(Modifier.fillMaxWidth().height(48.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
                 Box(Modifier.weight(1f).fillMaxSize().clickable(onClick = onDismiss), contentAlignment = Alignment.Center) {
                     Text("Cancel", style = Type.Body.copy(color = Palette.TextSecondary))
                 }
+                Box(Modifier.height(48.dp).background(Palette.Divider).padding(end = 0.75.dp))
                 Box(Modifier.weight(1f).fillMaxSize().clickable(onClick = onConfirm), contentAlignment = Alignment.Center) {
                     Text(confirm, style = Type.BodyStrong.copy(color = if (destructive) Palette.Danger else Palette.Accent))
                 }
@@ -151,7 +148,7 @@ fun ConfirmDialog(
     }
 }
 
-/** A short message near the bottom of the screen that goes away by itself. */
+/** A crisp status notice pill-free bar that fades automatically. */
 @Composable
 fun Toast(message: String?, bottom: androidx.compose.ui.unit.Dp = 120.dp, onGone: () -> Unit) {
     if (message == null) return
@@ -160,13 +157,24 @@ fun Toast(message: String?, bottom: androidx.compose.ui.unit.Dp = 120.dp, onGone
         onGone()
     }
     Box(Modifier.fillMaxSize().padding(bottom = bottom), contentAlignment = Alignment.BottomCenter) {
-        AnimatedVisibility(visible = true, enter = fadeIn(), exit = fadeOut()) {
-            Box(
+        AnimatedVisibility(visible = true, enter = fadeIn(tween(120)), exit = fadeOut(tween(180))) {
+            Row(
                 Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Palette.CardPressed.copy(alpha = 0.96f))
-                    .padding(horizontal = 18.dp, vertical = 11.dp),
-            ) { Text(message, style = Type.Body) }
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Palette.Chrome.copy(alpha = 0.96f))
+                    .border(1.dp, Palette.Rim, RoundedCornerShape(6.dp))
+                    .padding(horizontal = 14.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier
+                        .padding(end = 8.dp)
+                        .height(12.dp)
+                        .background(Palette.Accent)
+                        .padding(end = 2.5.dp),
+                )
+                Text(message, style = Type.Small.copy(color = Palette.Text))
+            }
         }
     }
 }

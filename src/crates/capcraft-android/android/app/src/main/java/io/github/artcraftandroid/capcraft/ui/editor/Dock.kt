@@ -1,8 +1,8 @@
 package io.github.artcraftandroid.capcraft.ui.editor
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
@@ -10,10 +10,13 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -27,6 +30,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -37,12 +41,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -56,22 +62,36 @@ import io.github.artcraftandroid.capcraft.ui.Palette
 import io.github.artcraftandroid.capcraft.ui.Type
 import io.github.artcraftandroid.capcraft.ui.common.MediaKinds
 import io.github.artcraftandroid.capcraft.ui.common.MediaPick
-import io.github.artcraftandroid.capcraft.ui.editor.panels.collage
 
-/** One tool of the bottom bar. */
+/** One tool of the Motionx command deck. */
 data class Tool(
     val id: String,
     val label: String,
     val icon: ImageVector,
     val enabled: Boolean = true,
-    /** A thin line between groups of tools rather than a tool. */
+    /** A thin separator between groups of tools rather than a tool. */
     val divider: Boolean = false,
     val action: () -> Unit,
 )
 
+/** Top-level command categories in Motionx's 2-tier deck. */
+private data class DeckCategory(
+    val id: String,
+    val label: String,
+    val tint: Color,
+)
+
+private val DECK_CATEGORIES = listOf(
+    DeckCategory("cut", "Edit", Palette.Accent),
+    DeckCategory("audio", "Audio", Palette.SignalCyan),
+    DeckCategory("text", "Text", Palette.SignalAmber),
+    DeckCategory("fx", "FX", Color(0xFFB388FF)),
+    DeckCategory("color", "Color", Palette.SignalGreen),
+    DeckCategory("canvas", "Canvas", Palette.TextSecondary),
+)
+
 /**
- * The bar while several clips are chosen together: a new title set apart, then what can be done to
- * all of them at once, and Deselect all to stop choosing.
+ * The deck while several clips are chosen together: count readout, add text, delete all, and exit.
  */
 private fun multiTools(vm: EditorViewModel): List<Tool> {
     val chosen = vm.chosen.orEmpty()
@@ -86,14 +106,14 @@ private fun multiTools(vm: EditorViewModel): List<Tool> {
             vm.edit { delete(chosen.toList()) }
             vm.chosen = null
         },
-        Tool("deselect", if (chosen.isEmpty()) "Deselect all" else "Deselect all (${chosen.size})", LucideIcons.SquareCheckBig) { vm.chosen = null },
+        Tool("deselect", if (chosen.isEmpty()) "Done" else "Clear (${chosen.size})", LucideIcons.SquareCheckBig) { vm.chosen = null },
     )
 }
 
-/** The line between two groups of tools. */
+/** A thin vertical rule between tool clusters. */
 private fun divider(id: String) = Tool(id, "", LucideIcons.X, divider = true) {}
 
-/** The pickers the bottom bar starts. */
+/** The pickers the command deck launches. */
 class Pickers(
     val visual: (onPicked: (List<Uri>) -> Unit) -> Unit,
     val single: (onPicked: (Uri) -> Unit) -> Unit,
@@ -117,12 +137,10 @@ fun rememberPickers(): Pickers {
         uri?.let { PickerCallbacks.saveCaptions?.invoke(it) }
     }
     return Pickers(
-        // pictures and videos come through the app's own picker
         visual = { cb -> MediaPick.open(MediaKinds.BOTH, multiple = true) { cb(it) } },
         single = { cb -> MediaPick.open(MediaKinds.BOTH, multiple = false) { cb(it.first()) } },
         audio = { cb -> PickerCallbacks.audio = cb; audio.launch(arrayOf("audio/*")) },
         video = { cb -> MediaPick.open(MediaKinds.VIDEO, multiple = false) { cb(it.first()) } },
-        // caption files have no settled type: SubRip comes as text, as its own type or as bytes
         captions = { cb ->
             PickerCallbacks.captions = cb
             captions.launch(arrayOf("application/x-subrip", "text/vtt", "text/plain", "application/octet-stream"))
@@ -138,80 +156,122 @@ private object PickerCallbacks {
     var saveCaptions: ((Uri) -> Unit)? = null
 }
 
+/**
+ * Motionx 2-tier Command Deck:
+ * - At rest: Tier 1 is a fixed category rail (`Edit · Audio · Text · FX · Color · Canvas`);
+ *   Tier 2 shows crisp compact action tiles for the active category (100% of tools accessible).
+ * - With a clip selected: Tier 1 becomes a Clip Context Strip with a color-coded kind badge and
+ *   instant pinned actions (`Split`, `Dup`, `Del`, `Close`); Tier 2 lists all contextual tools
+ *   (and sub-levels like Speed / Transform / Remove BG / Effects).
+ * - With multi-select active: dedicated batch strip.
+ */
 @Composable
 fun Dock(vm: EditorViewModel) {
     val pickers = rememberPickers()
     val selected = vm.selectedClip
     val row = vm.selectedRow
-    val level = vm.dock.last()
     val choosing = vm.chosen != null
+    val sub = vm.clipLevel
+
+    // Sync any programmatic dock group push into activeCategory
+    val pushedGroup = (vm.dock.lastOrNull() as? DockLevel.Group)?.id
+    val categoryId = remember(vm.activeCategory, pushedGroup) {
+        when (pushedGroup) {
+            "audio" -> "audio"
+            "text", "captions" -> "text"
+            "effects" -> "fx"
+            "filters" -> "color"
+            "overlay" -> "cut"
+            "background" -> "canvas"
+            else -> vm.activeCategory.ifBlank { "cut" }
+        }
+    }
+
     val key = when {
         choosing -> "multi"
-        selected != null -> "clip:${row}:${selected.kind}"
-        level is DockLevel.Group -> "group:${level.id}"
-        else -> "root"
+        selected != null -> "clip:$row:${selected.kind}:${sub.orEmpty()}"
+        else -> "cat:$categoryId"
     }
-    val sub = vm.clipLevel
+
     val tools = when {
         choosing -> multiTools(vm)
         selected != null && row != null && sub != null -> clipSubTools(vm, selected, sub)
         selected != null && row != null -> clipTools(vm, selected, row, pickers)
-        level is DockLevel.Group -> groupTools(vm, level.id, pickers)
-        else -> rootTools(vm)
+        else -> categoryTools(vm, categoryId, pickers)
     }
-    val showBack = choosing || selected != null || level is DockLevel.Group
-    val raised = choosing || selected != null || level is DockLevel.Group
-    Column(Modifier.fillMaxWidth().background(if (raised) Palette.DockSelected else Palette.Timeline)) {
+
+    val activeTint = when {
+        choosing -> Palette.SignalAmber
+        selected != null -> clipBadgeColor(selected, row)
+        else -> DECK_CATEGORIES.firstOrNull { it.id == categoryId }?.tint ?: Palette.Accent
+    }
+
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .height(EditorMetrics.DockHeight)
+            .background(Palette.Chrome),
+    ) {
+        // Architectural top hairline
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.Divider))
+
+        // Tier 1: Category Rail OR Clip Context Strip OR Multi-Select Bar
+        when {
+            choosing -> MultiContextRail(vm)
+            selected != null && row != null -> ClipContextRail(vm, selected, row, sub, activeTint)
+            else -> CategoryRail(
+                activeId = categoryId,
+                onSelect = { id ->
+                    vm.activeCategory = id
+                    vm.dock = listOf(DockLevel.Root)
+                },
+            )
+        }
+
+        // Hairline between Tier 1 and Tier 2
         Box(Modifier.fillMaxWidth().height(0.75.dp).background(Palette.Divider))
-        Row(
-            Modifier.fillMaxWidth().height(EditorMetrics.DockHeight - if (raised) 0.dp else 1.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (showBack) {
-                Box(
-                    Modifier
-                        .padding(start = 10.dp, end = 2.dp)
-                        .size(34.dp, 54.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Palette.DockBack)
-                        .clickable {
-                            when {
-                                choosing -> vm.chosen = null
-                                selected != null && sub != null -> vm.clipLevel = null
-                                selected != null -> vm.select(null)
-                                else -> vm.dock = vm.dock.dropLast(1)
-                            }
-                        },
-                    contentAlignment = Alignment.Center,
+
+        // Tier 2: Action Deck
+        AnimatedContent(
+            targetState = key,
+            transitionSpec = { fadeIn(tween(140)) togetherWith fadeOut(tween(100)) },
+            label = "motionx-deck",
+            modifier = Modifier.weight(1f).fillMaxWidth().background(if (selected != null || choosing) Palette.DockSelected else Palette.Chrome),
+        ) { stateKey ->
+            if (tools.size <= 5 && tools.none { it.divider }) {
+                Row(
+                    Modifier.fillMaxSize().padding(horizontal = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    // a main clip picked at rest backs out with one chevron, as the reference's does
-                    val restingMain = selected != null && row == RowKind.MAIN && level !is DockLevel.Group
-                    Glyph(
-                        if ((selected != null && !restingMain) || choosing) LucideIcons.ChevronsLeft else LucideIcons.ChevronLeft,
-                        Palette.DockText,
-                        size = 22.dp,
-                        description = "Back",
-                    )
-                }
-            }
-            AnimatedContent(
-                targetState = key + (sub ?: ""),
-                transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) },
-                label = "dock",
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-            ) { _ ->
-                val few = selected != null && tools.size <= 6 && tools.none { it.divider }
-                if (sub != null || few || (selected == null && level is DockLevel.Group && tools.size <= 4)) {
-                    // a second level, a group of a few tools or a clip's short bar spreads them across it
-                    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                        // up to four keep their names on one line, as the reference's do
-                        tools.forEach { tool -> ToolItem(tool, width = if (tools.size <= 4) 88.dp else 60.dp) }
+                    tools.forEach { tool ->
+                        DeckActionTile(
+                            tool = tool,
+                            accent = activeTint,
+                            modifier = Modifier.weight(1f),
+                        )
                     }
-                } else {
-                    // a tool put before the first (a collage's Layout) shows from the start, not scrolled past
-                    val row = remember(key, tools.firstOrNull()?.id) { androidx.compose.foundation.lazy.LazyListState() }
-                    LazyRow(Modifier.fillMaxHeight(), state = row, verticalAlignment = Alignment.CenterVertically) {
-                        items(tools, key = { it.id }) { tool -> ToolItem(tool) }
+                }
+            } else {
+                val listState = remember(stateKey, tools.firstOrNull()?.id) { LazyListState() }
+                LazyRow(
+                    modifier = Modifier.fillMaxSize(),
+                    state = listState,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    items(tools, key = { it.id }) { tool ->
+                        if (tool.divider) {
+                            Box(
+                                Modifier
+                                    .padding(horizontal = 3.dp)
+                                    .size(1.dp, 28.dp)
+                                    .background(Palette.Rim),
+                            )
+                        } else {
+                            DeckActionTile(tool = tool, accent = activeTint)
+                        }
                     }
                 }
             }
@@ -219,120 +279,305 @@ fun Dock(vm: EditorViewModel) {
     }
 }
 
+/** Tier 1 (at rest): crisp horizontal category rail with bottom color bar. */
 @Composable
-private fun ToolItem(tool: Tool, width: androidx.compose.ui.unit.Dp = 60.dp) {
-    if (tool.divider) {
-        Box(Modifier.padding(horizontal = 6.dp).size(1.dp, 22.dp).background(Palette.DockBack))
-        return
-    }
-    Column(
-        Modifier
-            .width(width)
-            .fillMaxHeight()
-            .clickable(enabled = tool.enabled, onClick = tool.action)
-            .padding(top = 13.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+private fun CategoryRail(activeId: String, onSelect: (String) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().height(36.dp).background(Palette.Black),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        val tint = if (tool.enabled) Palette.DockText else Palette.Disabled
-        Glyph(tool.icon, tint, size = 23.dp)
-        Spacer(Modifier.height(6.dp))
+        DECK_CATEGORIES.forEach { cat ->
+            val active = cat.id == activeId
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .background(if (active) Palette.Chrome else Color.Transparent)
+                    .clickable { onSelect(cat.id) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = cat.label.uppercase(),
+                    style = Type.Badge.copy(
+                        color = if (active) Palette.Text else Palette.TextMuted,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                        letterSpacing = 0.6.sp,
+                    ),
+                    maxLines = 1,
+                    softWrap = false,
+                )
+                if (active) {
+                    Box(
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth(0.72f)
+                            .height(2.dp)
+                            .background(cat.tint),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Tier 1 (clip selected): badge + sub-level breadcrumb + pinned instant Cut/Dup/Del/Done controls. */
+@Composable
+private fun ClipContextRail(
+    vm: EditorViewModel,
+    clip: ClipView,
+    row: RowKind,
+    sub: String?,
+    tint: Color,
+) {
+    val inside = vm.playhead > clip.startUs + 30_000 && vm.playhead < clip.startUs + clip.durationUs - 30_000
+    val badge = when {
+        clip.kind == "image" && row == RowKind.TEXT -> "STK"
+        clip.kind == "text" && clip.id in vm.captions -> "CAP"
+        row == RowKind.MAIN -> "V1"
+        row == RowKind.OVERLAY -> "OVL"
+        row == RowKind.AUDIO || clip.kind == "audio" -> "AUD"
+        row == RowKind.FILTER -> "FLT"
+        row == RowKind.EFFECT -> "FX"
+        clip.kind == "shape" -> "SHP"
+        else -> "TXT"
+    }
+    Row(
+        Modifier.fillMaxWidth().height(36.dp).background(Palette.Black).padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        // Back from sub-level or close selection
+        Box(
+            Modifier
+                .size(28.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(Palette.Card)
+                .border(0.75.dp, Palette.Rim, RoundedCornerShape(4.dp))
+                .clickable { if (sub != null) vm.clipLevel = null else vm.select(null) },
+            contentAlignment = Alignment.Center,
+        ) {
+            Glyph(
+                if (sub != null) LucideIcons.ChevronLeft else LucideIcons.X,
+                Palette.DockText,
+                size = 15.dp,
+                description = if (sub != null) "Back" else "Deselect",
+            )
+        }
+        // Kind badge with left accent bar
+        Row(
+            Modifier
+                .height(22.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(tint.copy(alpha = 0.16f))
+                .border(0.75.dp, tint.copy(alpha = 0.55f), RoundedCornerShape(3.dp))
+                .padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(badge, style = Type.Badge.copy(color = tint, fontSize = 10.sp))
+        }
+        if (sub != null) {
+            Text(
+                subLabel(sub),
+                style = Type.Badge.copy(color = Palette.TextSecondary, fontSize = 10.sp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.weight(1f))
+        // Pinned quick actions so core editing never requires scrolling
+        RailIconButton(LucideIcons.SquareSplitHorizontal, "Split", enabled = inside) {
+            if (inside) vm.edit { split(listOf(clip.id), vm.playhead) }
+            else vm.message = "Move the playhead inside the clip to split it"
+        }
+        RailIconButton(LucideIcons.Copy, "Duplicate", enabled = true) {
+            vm.edit(select = { it.createdId.ifEmpty { null } }) { duplicate(clip.id) }
+        }
+        RailIconButton(LucideIcons.Trash2, "Delete", tint = Palette.Danger, enabled = true) {
+            vm.edit { delete(listOf(clip.id)) }
+            vm.select(null)
+        }
+    }
+}
+
+@Composable
+private fun MultiContextRail(vm: EditorViewModel) {
+    val count = vm.chosen?.size ?: 0
+    Row(
+        Modifier.fillMaxWidth().height(36.dp).background(Palette.Black).padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Text(
-            tool.label,
-            style = Type.DockLabel.copy(color = tint, textAlign = TextAlign.Center),
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 2.dp),
+            "$count SELECTED",
+            style = Type.Badge.copy(color = Palette.SignalAmber, fontSize = 10.sp),
+        )
+        Spacer(Modifier.weight(1f))
+        Text(
+            "DONE",
+            style = Type.Badge.copy(color = Palette.Text, fontSize = 10.sp),
+            modifier = Modifier
+                .clip(RoundedCornerShape(4.dp))
+                .background(Palette.Card)
+                .border(0.75.dp, Palette.Rim, RoundedCornerShape(4.dp))
+                .clickable { vm.chosen = null }
+                .padding(horizontal = 10.dp, vertical = 5.dp),
         )
     }
 }
 
-private fun rootTools(vm: EditorViewModel): List<Tool> = listOfNotNull(
-    // a collage's layouts first, as its own editor starts with them
-    if (vm.timeline != null && vm.session?.collage() != null) {
-        Tool("collage", "Layout", LucideIcons.LayoutTemplate) { vm.panel = Panel.Collage }
-    } else {
-        null
-    },
-    Tool("edit", "Edit", LucideIcons.Scissors) {
-        vm.mainClipAtPlayhead()?.let { vm.select(it.id) } ?: run { vm.message = "Add a clip first" }
-    },
-    Tool("audio", "Audio", LucideIcons.Music2) { vm.dock = vm.dock + DockLevel.Group("audio") },
-    Tool("text", "Text", LucideIcons.Type) { vm.dock = vm.dock + DockLevel.Group("text") },
-    Tool("effects", "Effects", LucideIcons.Star) { vm.dock = vm.dock + DockLevel.Group("effects") },
-    Tool("overlay", "Overlay", LucideIcons.Image) { vm.dock = vm.dock + DockLevel.Group("overlay") },
-    // the auto captions sheet opens straight over the group, as the reference does
-    Tool("captions", "Captions", LucideIcons.Captions) {
-        vm.dock = vm.dock + DockLevel.Group("captions")
-        vm.panel = Panel.Captions
-    },
-    // both open their sheet over a group of the two, as the reference does
-    Tool("filters", "Filters", LucideIcons.Blend) {
-        vm.dock = vm.dock + DockLevel.Group("filters")
-        vm.panel = Panel.Packages("filter", Panel.Target.Layer)
-    },
-    Tool("adjust", "Adjust", LucideIcons.Settings2) {
-        vm.dock = vm.dock + DockLevel.Group("filters")
-        vm.panel = Panel.Adjust
-    },
-    Tool("stickers", "Stickers", LucideIcons.Sticker) { vm.panel = Panel.Stickers },
-    Tool("transcript", "Transcript", LucideIcons.FileText) { vm.panel = Panel.Transcript },
-    Tool("ratio", "Aspect ratio", LucideIcons.Square) { vm.panel = Panel.Ratio },
-    Tool("background", "Background", MaterialIcons.Texture) { vm.dock = vm.dock + DockLevel.Group("background") },
-)
+@Composable
+private fun RailIconButton(
+    icon: ImageVector,
+    description: String,
+    tint: Color = Palette.DockText,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    Box(
+        Modifier
+            .size(28.dp)
+            .clip(RoundedCornerShape(4.dp))
+            .background(Palette.Card)
+            .border(0.75.dp, Palette.Divider, RoundedCornerShape(4.dp))
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Glyph(icon, if (enabled) tint else Palette.Disabled, size = 14.dp, description = description)
+    }
+}
 
-private fun groupTools(vm: EditorViewModel, id: String, pickers: Pickers): List<Tool> = when (id) {
+private fun subLabel(sub: String): String = when (sub) {
+    "speed" -> "SPEED"
+    "transform" -> "TRANSFORM"
+    "effects" -> "EFFECTS"
+    "removebg" -> "CUTOUT"
+    else -> sub.uppercase()
+}
+
+private fun clipBadgeColor(clip: ClipView, row: RowKind?): Color = when {
+    row == RowKind.MAIN -> Palette.Accent
+    row == RowKind.OVERLAY -> Color(0xFF4F9CF9)
+    row == RowKind.AUDIO || clip.kind == "audio" -> Palette.SignalCyan
+    row == RowKind.FILTER -> Palette.SignalGreen
+    row == RowKind.EFFECT -> Color(0xFFB388FF)
+    else -> Palette.SignalAmber
+}
+
+/** Compact architectural action tile for Tier 2. */
+@Composable
+private fun DeckActionTile(
+    tool: Tool,
+    accent: Color,
+    modifier: Modifier = Modifier,
+) {
+    val tint = if (tool.enabled) Palette.DockText else Palette.Disabled
+    Column(
+        modifier
+            .width(66.dp)
+            .height(54.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(if (tool.enabled) Palette.Card.copy(alpha = 0.72f) else Palette.Card.copy(alpha = 0.30f))
+            .border(0.75.dp, if (tool.enabled) Palette.Divider else Color.Transparent, RoundedCornerShape(6.dp))
+            .clickable(enabled = tool.enabled, onClick = tool.action)
+            .padding(horizontal = 4.dp, vertical = 5.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Glyph(tool.icon, if (tool.enabled && tool.id == "split") accent else tint, size = 19.dp)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = tool.label,
+            style = Type.DockLabel.copy(
+                color = tint,
+                fontSize = 10.sp,
+                lineHeight = 11.sp,
+                textAlign = TextAlign.Center,
+                fontWeight = FontWeight.Medium,
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/**
+ * Organized category tools at rest — 100% of Motionx root and group tools, zero removals.
+ */
+private fun categoryTools(vm: EditorViewModel, categoryId: String, pickers: Pickers): List<Tool> = when (categoryId) {
     "audio" -> listOf(
-        Tool("extracted", "Extract", LucideIcons.AudioLines) { pickers.video { vm.addFile(it, asAudio = true) } },
         Tool("sounds", "Sounds", LucideIcons.Music2) { vm.panel = Panel.Sounds },
         Tool("soundfx", "Sound FX", LucideIcons.Sparkles) { vm.panel = Panel.SoundFx },
         Tool("voiceover", "Record", LucideIcons.Mic) { vm.panel = Panel.Voiceover },
-        divider("d-audiomake"),
-        Tool("texttoaudio", "Text to audio", LucideIcons.AudioLines) { vm.panel = Panel.Speech(null) },
+        Tool("extracted", "Extract", LucideIcons.AudioLines) { pickers.video { vm.addFile(it, asAudio = true) } },
+        divider("d-audio"),
+        Tool("texttoaudio", "Text audio", LucideIcons.AudioLines) { vm.panel = Panel.Speech(null) },
+        Tool("autolyrics", "Lyrics", LucideIcons.Music) { vm.panel = Panel.Lyrics },
     )
     "text" -> listOf(
         Tool("addtext", "Add text", LucideIcons.Type) { vm.panel = Panel.Text(null) },
-        Tool("autocaptions", "Auto Captions", LucideIcons.Captions) { vm.panel = Panel.Captions },
+        Tool("texttemplate", "Templates", LucideIcons.LayoutTemplate) { vm.panel = Panel.Text(null) },
+        Tool("autocaptions", "Captions", LucideIcons.Captions) { vm.panel = Panel.Captions },
+        Tool("entercaptions", "Manual cap", LucideIcons.TextCursorInput) { vm.panel = Panel.EnterCaptions },
+        Tool("captiontemplates", "Cap styles", LucideIcons.LayoutTemplate) { vm.panel = Panel.CaptionTemplates },
+        divider("d-text"),
+        Tool("transcript", "Transcript", LucideIcons.FileText) { vm.panel = Panel.Transcript },
+        Tool("autolyrics", "Lyrics", LucideIcons.Music) { vm.panel = Panel.Lyrics },
+        Tool("importcaptions", "Import SRT", LucideIcons.FolderOpen) { pickers.captions { vm.importCaptions(it) } },
+        Tool("exportcaptions", "Export SRT", LucideIcons.Download) { vm.exportCaptions { name -> pickers.saveCaptions(name) { vm.saveCaptions(it) } } },
+        divider("d-text2"),
         Tool("stickers", "Stickers", LucideIcons.Sticker) { vm.panel = Panel.Stickers },
         Tool("draw", "Draw", LucideIcons.Paintbrush) { vm.panel = Panel.Draw },
-        divider("d-textmore"),
-        // a new title starts on the text panel's templates
-        Tool("texttemplate", "Text template", LucideIcons.LayoutTemplate) { vm.panel = Panel.Text(null) },
-        Tool("texttoaudio", "Text to audio", LucideIcons.AudioLines) { vm.panel = Panel.Speech(null) },
-        Tool("autolyrics", "Auto lyrics", LucideIcons.Music) { vm.panel = Panel.Lyrics },
+        Tool("texttoaudio", "Text audio", LucideIcons.AudioLines) { vm.panel = Panel.Speech(null) },
     )
-    "overlay" -> listOf(
-        Tool("addoverlay", "Add overlay", LucideIcons.SquarePlus) { pickers.single { vm.addFile(it, asAudio = false) } },
+    "fx" -> listOf(
+        Tool("videoeffects", "Video FX", LucideIcons.Star) { vm.panel = Panel.Packages("effect", Panel.Target.Layer) },
+        Tool("bodyeffects", "Body FX", LucideIcons.UserRound) { vm.panel = Panel.BodyEffects },
+        Tool("stickers", "Stickers", LucideIcons.Sticker) { vm.panel = Panel.Stickers },
+        Tool("draw", "Draw", LucideIcons.Paintbrush) { vm.panel = Panel.Draw },
     )
-    "filters" -> listOf(
-        Tool("filterlayer", "Filters", LucideIcons.Blend) { vm.panel = Panel.Packages("filter", Panel.Target.Layer) },
-        Tool("adjustlayer", "Adjust", LucideIcons.Settings2) { vm.panel = Panel.Adjust },
+    "color" -> listOf(
+        Tool("adjust", "Adjust", LucideIcons.Settings2) { vm.panel = Panel.Adjust },
+        Tool("filters", "Filters", LucideIcons.Blend) { vm.panel = Panel.Packages("filter", Panel.Target.Layer) },
     )
-    "effects" -> listOf(
-        Tool("videoeffects", "Video effects", LucideIcons.Star) { vm.panel = Panel.Packages("effect", Panel.Target.Layer) },
-        Tool("bodyeffects", "Body effects", LucideIcons.UserRound) { vm.panel = Panel.BodyEffects },
-    )
-    "background" -> listOf(
+    "canvas" -> listOfNotNull(
+        if (vm.isCollage) Tool("collage", "Layout", LucideIcons.LayoutTemplate) { vm.panel = Panel.Collage } else null,
+        Tool("ratio", "Aspect", LucideIcons.Square) { vm.panel = Panel.Ratio },
+        divider("d-bg"),
         Tool("bgcolor", "Color", LucideIcons.Palette) { vm.panel = Panel.Background(0) },
         Tool("bgimage", "Image", LucideIcons.Image) { vm.panel = Panel.Background(1) },
         Tool("bgblur", "Blur", LucideIcons.Droplet) { vm.panel = Panel.Background(2) },
     )
-    "captions" -> listOf(
-        Tool("entercaptions", "Enter captions", LucideIcons.TextCursorInput) { vm.panel = Panel.EnterCaptions },
-        Tool("autocaptions", "Auto Captions", LucideIcons.Captions) { vm.panel = Panel.Captions },
-        Tool("captiontemplates", "Caption templates", LucideIcons.LayoutTemplate) { vm.panel = Panel.CaptionTemplates },
-        Tool("autolyrics", "Auto lyrics", LucideIcons.Music) { vm.panel = Panel.Lyrics },
-        Tool("importcaptions", "Import captions", LucideIcons.FolderOpen) { pickers.captions { vm.importCaptions(it) } },
-        Tool("exportcaptions", "Export captions", LucideIcons.Download) { vm.exportCaptions { name -> pickers.saveCaptions(name) { vm.saveCaptions(it) } } },
+    // "cut" — primary editing entry points
+    else -> listOfNotNull(
+        if (vm.isCollage) Tool("collage", "Layout", LucideIcons.LayoutTemplate) { vm.panel = Panel.Collage } else null,
+        Tool("edit", "Select clip", LucideIcons.Scissors) {
+            vm.mainClipAtPlayhead()?.let { vm.select(it.id) } ?: run { vm.message = "Add a clip first" }
+        },
+        Tool("addoverlay", "Overlay", LucideIcons.SquarePlus) { pickers.single { vm.addFile(it, asAudio = false) } },
+        Tool("addtext", "Text", LucideIcons.Type) { vm.panel = Panel.Text(null) },
+        divider("d-cut"),
+        Tool("captions", "Captions", LucideIcons.Captions) { vm.panel = Panel.Captions },
+        Tool("transcript", "Transcript", LucideIcons.FileText) { vm.panel = Panel.Transcript },
+        Tool("stickers", "Stickers", LucideIcons.Sticker) { vm.panel = Panel.Stickers },
+        Tool("ratio", "Aspect", LucideIcons.Square) { vm.panel = Panel.Ratio },
     )
+}
+
+/** Kept so ToolSearch indexes every group cleanly. */
+private fun groupTools(vm: EditorViewModel, id: String, pickers: Pickers): List<Tool> = when (id) {
+    "audio" -> categoryTools(vm, "audio", pickers)
+    "text", "captions" -> categoryTools(vm, "text", pickers)
+    "effects" -> categoryTools(vm, "fx", pickers)
+    "filters" -> categoryTools(vm, "color", pickers)
+    "background" -> categoryTools(vm, "canvas", pickers)
+    "overlay" -> listOf(Tool("addoverlay", "Add overlay", LucideIcons.SquarePlus) { pickers.single { vm.addFile(it, asAudio = false) } })
     else -> emptyList()
 }
 
-/** The second level a clip tool opens: Speed's two kinds, Transform's three tools (Advanced the rulers), Remove BG's three, Effects' two. */
+/** Second-level clip tools: Speed, Transform, Cutout (Remove BG), Effects. */
 private fun clipSubTools(vm: EditorViewModel, clip: ClipView, level: String): List<Tool> = when (level) {
-    // effects on the clip itself: the picture's, or those that treat the person apart
     "effects" -> listOf(
-        Tool("videoeffects", "Video effects", LucideIcons.Star) { vm.panel = Panel.Packages("effect", Panel.Target.Clip) },
-        Tool("bodyeffects", "Body effects", LucideIcons.UserRound) { vm.panel = Panel.BodyEffects },
+        Tool("videoeffects", "Video FX", LucideIcons.Star) { vm.panel = Panel.Packages("effect", Panel.Target.Clip) },
+        Tool("bodyeffects", "Body FX", LucideIcons.UserRound) { vm.panel = Panel.BodyEffects },
     )
     "speed" -> listOf(
         Tool("normal", "Normal", LucideIcons.TrendingUp) { vm.panel = Panel.Speed(curve = false) },
@@ -343,10 +588,9 @@ private fun clipSubTools(vm: EditorViewModel, clip: ClipView, level: String): Li
         Tool("mirror", "Mirror", LucideIcons.FlipVertical2) { vm.mirror(clip) },
         Tool("advanced", "Advanced", LucideIcons.SlidersHorizontal) { vm.panel = Panel.Basic },
     )
-    // the model takes the background off, or a colour is keyed out; a new background then shows behind
     "removebg" -> listOf(
-        Tool("autoremove", "Auto removal", LucideIcons.UserRoundX) { vm.panel = Panel.RemoveBg },
-        Tool("customremove", "Custom removal", LucideIcons.Paintbrush) { vm.panel = Panel.CustomCutout },
+        Tool("autoremove", "Auto cut", LucideIcons.UserRoundX) { vm.panel = Panel.RemoveBg },
+        Tool("customremove", "Brush cut", LucideIcons.Paintbrush) { vm.panel = Panel.CustomCutout },
         Tool("chroma", "Chroma key", LucideIcons.Pipette) { vm.panel = Panel.Chroma },
         Tool("changebg", "Change BG", LucideIcons.ImagePlus, enabled = io.github.artcraftandroid.capcraft.ui.editor.panels.cutoutOn(vm, clip)) {
             vm.panel = Panel.Background(0)
@@ -357,7 +601,6 @@ private fun clipSubTools(vm: EditorViewModel, clip: ClipView, level: String): Li
 
 private fun clipTools(vm: EditorViewModel, clip: ClipView, row: RowKind, pickers: Pickers): List<Tool> {
     val inside = vm.playhead > clip.startUs + 30_000 && vm.playhead < clip.startUs + clip.durationUs - 30_000
-    // always offered, as the reference does; at a clip's very edge there is nothing to cut
     val split = Tool("split", "Split", LucideIcons.SquareSplitHorizontal) {
         if (inside) vm.edit { split(listOf(clip.id), vm.playhead) } else vm.message = "Move the playhead inside the clip to split it"
     }
@@ -366,11 +609,10 @@ private fun clipTools(vm: EditorViewModel, clip: ClipView, row: RowKind, pickers
         vm.select(null)
     }
     val duplicate = Tool("duplicate", "Duplicate", LucideIcons.Copy) { vm.edit(select = { it.createdId.ifEmpty { null } }) { duplicate(clip.id) } }
-    // the curve between keyframes needs two of them
     val graphs = Tool("graphs", "Graphs", LucideIcons.Spline, enabled = clip.keysUs.distinct().size >= 2) { vm.panel = Panel.Graphs }
     val layer = Tool("layer", "Layers", LucideIcons.Layers) { vm.panel = Panel.Layer }
+
     if (clip.kind == "image" && row == RowKind.TEXT) {
-        // a sticker, in the reference's order: another sticker set apart, the clip's edits, then the rest
         return listOfNotNull(
             Tool("stickers", "Stickers", LucideIcons.Sticker) {
                 vm.select(null)
@@ -378,105 +620,81 @@ private fun clipTools(vm: EditorViewModel, clip: ClipView, row: RowKind, pickers
             },
             divider("d-stickers"),
             split,
-            Tool("animation", "Animations", LucideIcons.SquarePlay) { vm.panel = Panel.Animation },
-            duplicate,
-            delete,
+            Tool("animation", "Animate", LucideIcons.SquarePlay) { vm.panel = Panel.Animation },
             Tool("mirror", "Mirror", LucideIcons.FlipVertical2) { vm.mirror(clip) },
-            divider("d-stickermore"),
-            // several titles and stickers at once, starting with this one
-            Tool("multiselect", "Multi-select", LucideIcons.SquareCheckBig) {
-                vm.select(null)
-                vm.chosen = setOf(clip.id)
-            },
             Tool("basic", "Basic", LucideIcons.SlidersHorizontal) { vm.panel = Panel.Basic },
             layer,
             Tool("tracking", "Tracking", LucideIcons.Crosshair) { vm.panel = Panel.Tracking },
-            // the curve between keyframes, once there are two
+            Tool("multiselect", "Multi", LucideIcons.SquareCheckBig) {
+                vm.select(null)
+                vm.chosen = setOf(clip.id)
+            },
             graphs.takeIf { it.enabled },
         )
     }
-    // a caption, in the reference's order for one, its cloud tools left out
     if (clip.kind == "text" && clip.id in vm.captions) {
         return listOf(
-            split,
             Tool("style", "Style", LucideIcons.ALargeSmall) { vm.panel = Panel.Text(clip.id) },
-            // every caption's words in one list
-            Tool("editcaptions", "Edit captions", LucideIcons.TextCursorInput) { vm.panel = Panel.BatchEdit },
-            duplicate,
-            delete,
-            Tool("tts", "Text to speech", LucideIcons.AudioLines) { vm.panel = Panel.Speech(clip.id) },
+            Tool("editcaptions", "Batch edit", LucideIcons.TextCursorInput) { vm.panel = Panel.BatchEdit },
+            Tool("tts", "Speech", LucideIcons.AudioLines) { vm.panel = Panel.Speech(clip.id) },
             Tool("basic", "Basic", LucideIcons.SlidersHorizontal) { vm.panel = Panel.Basic },
             layer,
+            split,
+            duplicate,
+            delete,
         )
     }
     return when (clip.kind) {
         "video", "image" -> buildList {
             val video = clip.kind == "video"
             val main = row == RowKind.MAIN
-            // over the video, the bar starts with another overlay, set apart, as the reference's does
             if (!main) {
-                add(Tool("addoverlay", "Add overlay", LucideIcons.SquarePlus) {
+                add(Tool("addoverlay", "Overlay", LucideIcons.SquarePlus) {
                     vm.select(null)
                     pickers.single { vm.addFile(it, asAudio = false) }
                 })
                 add(divider("d-addoverlay"))
             }
-            add(split)
-            // a picture with no sound of its own (none recorded, or taken out to a track) has no
-            // Volume, and its Delete comes after Speed, as the reference lays such a clip's bar out
             val ownSound = video && (clip.audible || clip.muted) && !vm.extracted(clip)
-            if (ownSound) add(Tool("volume", "Volume", LucideIcons.Volume2) { vm.panel = Panel.Volume })
-            // how an overlay mixes with what is under it, under the reference's name for it
-            if (!main) add(Tool("blend", "Splice", LucideIcons.Layers2) { vm.panel = Panel.Blend })
-            if (main) {
-                add(Tool("animation", "Animations", LucideIcons.SquarePlay) { vm.panel = Panel.Animation })
-                add(Tool("effects", "Effects", LucideIcons.Star) { vm.clipLevel = "effects" })
-                if (ownSound || !video) add(delete)
-            } else {
-                add(delete)
-                add(Tool("animation", "Animations", LucideIcons.SquarePlay) { vm.panel = Panel.Animation })
-                add(Tool("effects", "Effects", LucideIcons.Star) { vm.clipLevel = "effects" })
-            }
             if (video) add(Tool("speed", "Speed", LucideIcons.Gauge) { vm.clipLevel = "speed" })
-            if (main && video && !ownSound) add(delete)
-            if (video) add(Tool("beats", "Beats", LucideIcons.Flag, enabled = clip.audible) { vm.panel = Panel.Beats })
-            add(Tool("crop", "Crop", LucideIcons.Crop) { vm.panel = Panel.Crop })
-            add(duplicate)
-            add(Tool("replace", "Replace", LucideIcons.Repeat) { pickers.single { vm.replace(clip, it) } })
-            if (main) add(Tool("tooverlay", "Overlay", LucideIcons.Shuffle) { vm.switchToOverlay(clip) })
-            else add(Tool("tomain", "Maintrack", LucideIcons.Shuffle) { vm.switchToMain(clip) })
+            if (ownSound) add(Tool("volume", "Volume", LucideIcons.Volume2) { vm.panel = Panel.Volume })
+            if (!main) add(Tool("blend", "Blend", LucideIcons.Layers2) { vm.panel = Panel.Blend })
+            add(Tool("animation", "Animate", LucideIcons.SquarePlay) { vm.panel = Panel.Animation })
+            add(Tool("effects", "Effects", LucideIcons.Star) { vm.clipLevel = "effects" })
             add(Tool("adjust", "Adjust", LucideIcons.Settings2) { vm.panel = Panel.Adjust })
             add(Tool("filters", "Filters", LucideIcons.Blend) { vm.panel = Panel.Packages("filter", Panel.Target.Clip) })
+            add(divider("d-frame"))
+            add(Tool("crop", "Crop", LucideIcons.Crop) { vm.panel = Panel.Crop })
+            add(Tool("transform", "Transform", LucideIcons.RotateCwSquare) { vm.clipLevel = "transform" })
+            add(Tool("opacity", "Opacity", LucideIcons.Droplet) { vm.panel = Panel.Opacity })
+            add(Tool("mask", "Mask", LucideIcons.CircleDashed) { vm.panel = Panel.Mask })
+            if (!main) add(Tool("layer", "Layer", LucideIcons.Layers) { vm.panel = Panel.Layer })
+            if (main) add(Tool("tooverlay", "To overlay", LucideIcons.Shuffle) { vm.switchToOverlay(clip) })
+            else add(Tool("tomain", "To main", LucideIcons.Shuffle) { vm.switchToMain(clip) })
+            add(Tool("replace", "Replace", LucideIcons.Repeat) { pickers.single { vm.replace(clip, it) } })
             add(divider("d-look"))
             add(Tool("retouch", "Retouch", LucideIcons.Smile) { vm.panel = Panel.Retouch })
-            // a clearer copy, for photos and footage alike
-            add(Tool("enhancequality", "Video quality", MaterialIcons.Hd) { vm.panel = Panel.Quality })
-            add(Tool("removebg", "Remove BG", LucideIcons.UserRoundX) { vm.clipLevel = "removebg" })
-            // the picture lit again, on the main track as the reference offers it
+            add(Tool("enhancequality", "Quality", MaterialIcons.Hd) { vm.panel = Panel.Quality })
+            add(Tool("removebg", "Cutout", LucideIcons.UserRoundX) { vm.clipLevel = "removebg" })
             if (main) add(Tool("relight", "Relight", LucideIcons.Lightbulb) { vm.panel = Panel.Relight })
-            add(Tool("opacity", "Opacity", LucideIcons.Droplet) { vm.panel = Panel.Opacity })
-            if (video) add(Tool("motionblur", "Motion blur", LucideIcons.Wind) { vm.panel = Panel.MotionBlur })
-            add(divider("d-shape"))
-            add(Tool("transform", "Transform", LucideIcons.Crop) { vm.clipLevel = "transform" })
-            if (!main) add(Tool("layer", "Layer", LucideIcons.Layers) { vm.panel = Panel.Layer })
-            add(Tool("autoreframe", "Auto reframe", LucideIcons.Ratio) { vm.panel = Panel.AutoReframe })
+            if (video) add(Tool("motionblur", "Blur", LucideIcons.Wind) { vm.panel = Panel.MotionBlur })
+            add(Tool("autoreframe", "Reframe", LucideIcons.Ratio) { vm.panel = Panel.AutoReframe })
             if (video) {
                 add(Tool("stabilize", "Stabilize", LucideIcons.Vibrate) { vm.panel = Panel.Stabilize })
-                add(Tool("cameratracking", "Camera tracking", LucideIcons.Crosshair) { vm.panel = Panel.CameraTracking })
+                add(Tool("cameratracking", "Cam track", LucideIcons.Crosshair) { vm.panel = Panel.CameraTracking })
             }
-            // a picture over the video can follow what is under it
             if (!main) add(Tool("tracking", "Tracking", LucideIcons.Crosshair) { vm.panel = Panel.Tracking })
             if (video) {
                 add(divider("d-sound"))
-                // once its sound is out on a track of its own, the clip offers only to take it back
+                add(Tool("beats", "Beats", LucideIcons.Flag, enabled = clip.audible) { vm.panel = Panel.Beats })
                 if (vm.extracted(clip)) {
-                    add(Tool("recover", "Recover audio", LucideIcons.Undo2) { vm.recoverAudio(clip) })
+                    add(Tool("recover", "Recover", LucideIcons.Undo2) { vm.recoverAudio(clip) })
                 } else {
-                    add(Tool("extract", "Extract audio", LucideIcons.AudioLines, enabled = clip.audible) { vm.extractAudio(clip) })
-                    add(Tool("isolate", "Isolate voice", LucideIcons.Speech, enabled = clip.audible) { vm.panel = Panel.IsolateVoice })
-                    add(Tool("noise", "Reduce noise", LucideIcons.AudioWaveform, enabled = clip.audible) { vm.toggleCleaner(clip, "concat.denoise", "Noise reduction") })
-                    add(Tool("voice", "Audio effects", LucideIcons.Headphones, enabled = clip.audible) { vm.panel = Panel.Packages("audio", Panel.Target.Clip) })
-                    add(Tool("enhance", "Enhance voice", LucideIcons.MicVocal, enabled = clip.audible) { vm.toggleCleaner(clip, "concat.enhance-voice", "Voice enhancement") })
+                    add(Tool("extract", "Extract", LucideIcons.AudioLines, enabled = clip.audible) { vm.extractAudio(clip) })
+                    add(Tool("isolate", "Voice", LucideIcons.Speech, enabled = clip.audible) { vm.panel = Panel.IsolateVoice })
+                    add(Tool("noise", "Denoise", LucideIcons.AudioWaveform, enabled = clip.audible) { vm.toggleCleaner(clip, "concat.denoise", "Noise reduction") })
+                    add(Tool("voice", "Audio FX", LucideIcons.Headphones, enabled = clip.audible) { vm.panel = Panel.Packages("audio", Panel.Target.Clip) })
+                    add(Tool("enhance", "Enhance", LucideIcons.MicVocal, enabled = clip.audible) { vm.toggleCleaner(clip, "concat.enhance-voice", "Voice enhancement") })
                 }
             }
             add(divider("d-time"))
@@ -484,7 +702,6 @@ private fun clipTools(vm: EditorViewModel, clip: ClipView, row: RowKind, pickers
                 add(Tool("freeze", "Freeze", LucideIcons.GalleryHorizontal, enabled = inside) { vm.freeze(clip) })
                 add(Tool("reverse", "Reverse", LucideIcons.RotateCcw) { vm.reverse(clip) })
             }
-            add(Tool("mask", "Mask", LucideIcons.CircleDashed) { vm.panel = Panel.Mask })
             if (main) {
                 val free = vm.unlinked(clip)
                 add(Tool("unlink", if (free) "Link" else "Unlink", if (free) LucideIcons.Link2 else LucideIcons.Unlink2) { vm.toggleUnlinked(clip) })
@@ -492,202 +709,238 @@ private fun clipTools(vm: EditorViewModel, clip: ClipView, row: RowKind, pickers
             if (video) add(Tool("transcript", "Transcript", LucideIcons.FileText) { vm.panel = Panel.Transcript })
             add(graphs)
         }
-        // in the reference's order: a new recording set apart, the clip's edits, then its sound
         "audio" -> listOf(
-            Tool("record", "Record", LucideIcons.Mic) {
-                vm.select(null)
-                vm.panel = Panel.Voiceover
-            },
-            divider("d-record"),
-            split,
             Tool("volume", "Volume", LucideIcons.Volume2) { vm.panel = Panel.Volume },
-            duplicate,
-            delete,
-            // another sound in its place, keeping where it sits and how long it plays
+            Tool("fade", "Fade", LucideIcons.ChartSpline) { vm.panel = Panel.Fade },
+            Tool("speed", "Speed", LucideIcons.Gauge) { vm.panel = Panel.Speed(curve = false) },
+            Tool("beats", "Beats", LucideIcons.Flag) { vm.panel = Panel.Beats },
+            divider("d-audfx"),
+            Tool("voice", "Audio FX", LucideIcons.Headphones) { vm.panel = Panel.Packages("audio", Panel.Target.Clip) },
+            Tool("isolate", "Voice", LucideIcons.Speech) { vm.panel = Panel.IsolateVoice },
+            Tool("enhance", "Enhance", LucideIcons.MicVocal) { vm.toggleCleaner(clip, "concat.enhance-voice", "Voice enhancement") },
+            Tool("noise", "Denoise", LucideIcons.AudioWaveform) { vm.toggleCleaner(clip, "concat.denoise", "Noise reduction") },
+            divider("d-audmore"),
             Tool("replace", "Replace", LucideIcons.Repeat) {
                 vm.replacingSound = clip.id
                 vm.panel = Panel.Sounds
             },
-            Tool("beats", "Beats", LucideIcons.Flag) { vm.panel = Panel.Beats },
-            // a sound's speed is one ruler, no curve, as the reference has it
-            Tool("speed", "Speed", LucideIcons.Gauge) { vm.panel = Panel.Speed(curve = false) },
-            Tool("fade", "Fade", LucideIcons.ChartSpline) { vm.panel = Panel.Fade },
-            Tool("isolate", "Isolate voice", LucideIcons.Speech) { vm.panel = Panel.IsolateVoice },
-            Tool("voice", "Audio effects", LucideIcons.Headphones) { vm.panel = Panel.Packages("audio", Panel.Target.Clip) },
-            Tool("enhance", "Enhance voice", LucideIcons.MicVocal) { vm.toggleCleaner(clip, "concat.enhance-voice", "Voice enhancement") },
-            Tool("noise", "Reduce noise", LucideIcons.AudioWaveform) { vm.toggleCleaner(clip, "concat.denoise", "Noise reduction") },
+            Tool("record", "Record", LucideIcons.Mic) {
+                vm.select(null)
+                vm.panel = Panel.Voiceover
+            },
             Tool("transcript", "Transcript", LucideIcons.FileText) { vm.panel = Panel.Transcript },
         )
         "text", "shape" -> listOf(
-            // a new title from here too, set apart, as the reference starts this bar
-            Tool("addtext", "Add text", LucideIcons.Type) {
+            Tool("style", "Style", LucideIcons.ALargeSmall) { vm.panel = if (clip.kind == "shape") Panel.ShapeStyle else Panel.Text(clip.id) },
+            Tool("animation", "Animate", LucideIcons.SquarePlay) { vm.panel = Panel.Animation },
+            Tool("texteffects", "Effects", LucideIcons.WandSparkles, enabled = clip.kind == "text") { vm.panel = Panel.Text(clip.id, tab = 4) },
+            Tool("basic", "Basic", LucideIcons.SlidersHorizontal) { vm.panel = Panel.Basic },
+            divider("d-txtmore"),
+            Tool("addtext", "New text", LucideIcons.Type) {
                 vm.select(null)
                 vm.panel = Panel.Text(null)
             },
-            divider("d-addtext"),
-            split,
-            Tool("style", "Style", LucideIcons.ALargeSmall) { vm.panel = if (clip.kind == "shape") Panel.ShapeStyle else Panel.Text(clip.id) },
-            Tool("animation", "Animations", LucideIcons.SquarePlay) { vm.panel = Panel.Animation },
-            delete,
-            duplicate,
-            divider("d-texttools"),
-            Tool("tts", "Text to speech", LucideIcons.AudioLines, enabled = clip.kind == "text") { vm.panel = Panel.Speech(clip.id) },
-            // on screen from the first frame to the last
-            Tool("lasting", "Lasting text", LucideIcons.MoveHorizontal) {
+            Tool("tts", "Speech", LucideIcons.AudioLines, enabled = clip.kind == "text") { vm.panel = Panel.Speech(clip.id) },
+            Tool("lasting", "Full span", LucideIcons.MoveHorizontal) {
                 vm.edit(select = { clip.id }) { lastingText(clip.id) }
                 vm.message = "The text now shows for the whole video"
             },
-            Tool("texteffects", "Effects", LucideIcons.WandSparkles, enabled = clip.kind == "text") { vm.panel = Panel.Text(clip.id, tab = 4) },
-            Tool("tracking", "Tracking", LucideIcons.Crosshair) { vm.panel = Panel.Tracking },
-            // one clip per line or sentence, each for its share of the time
             Tool("autosplit", "Auto split", LucideIcons.SquareSplitHorizontal, enabled = clip.kind == "text") {
                 vm.edit(select = { clip.id }) { autoSplitText(clip.id) }
             },
+            Tool("tracking", "Tracking", LucideIcons.Crosshair) { vm.panel = Panel.Tracking },
             layer,
-            Tool("basic", "Basic", LucideIcons.SlidersHorizontal) { vm.panel = Panel.Basic },
-            // several titles and stickers at once, starting with this one
-            Tool("multiselect", "Multi-select", LucideIcons.SquareCheckBig) {
+            Tool("multiselect", "Multi", LucideIcons.SquareCheckBig) {
                 vm.select(null)
                 vm.chosen = setOf(clip.id)
             },
         )
-        // a look on its row: its strength or its settings, then the clip tools
         else -> if (row == RowKind.FILTER) listOf(
             Tool("adjust", "Adjust", LucideIcons.SlidersHorizontal) {
                 vm.panel = if (clip.effectId == "concat.adjust") Panel.Adjust else Panel.Packages("filter", Panel.Target.Layer)
             },
-            duplicate,
-            split,
             Tool("layer", "Layer", LucideIcons.Layers) { vm.panel = Panel.Layer },
+            split,
+            duplicate,
             delete,
         ) else listOf(
-            // an effect: its settings, another in its place, and what it treats
             Tool("adjust", "Adjust", LucideIcons.SlidersHorizontal) { vm.panel = Panel.LayerAdjust },
             Tool("replace", "Replace", LucideIcons.Replace) { vm.panel = Panel.Packages("effect", Panel.Target.Layer) },
-            duplicate,
-            Tool("object", "Object", LucideIcons.Database) { vm.panel = Panel.EffectObject },
-            delete,
+            Tool("object", "Target", LucideIcons.Database) { vm.panel = Panel.EffectObject },
             Tool("layer", "Layer", LucideIcons.Layers) { vm.panel = Panel.Layer },
+            duplicate,
+            delete,
         )
     }
 }
 
-/** The effects the search sheet shows as trending: our newest. */
-private val TRENDING_EFFECTS = listOf("capcraft.disco-lights", "capcraft.confetti", "capcraft.twinkle", "capcraft.light-leak")
+private val FEATURED_EFFECTS = listOf("capcraft.disco-lights", "capcraft.confetti", "capcraft.twinkle", "capcraft.light-leak")
 
 /**
- * The search, as the reference's: a sheet under the top bar with a box to say what to do. Empty,
- * it suggests a few things to do and shows trending effects and sounds; typed into, it finds the
- * tools (the selected clip's first, then the top level's and every group's) and the effects whose
- * names match. Choosing anything closes it and does it.
+ * Motionx Command Palette / Tool Search: architectural dark overlay with instant filtering across
+ * every tool and effect, memoized to avoid rebuilding lists on every keystroke.
  */
 @Composable
 fun ToolSearch(vm: EditorViewModel, onClose: () -> Unit) {
     val pickers = rememberPickers()
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf("") }
     val selected = vm.selectedClip
     val row = vm.selectedRow
-    val all = buildList {
-        if (selected != null && row != null) addAll(clipTools(vm, selected, row, pickers))
-        addAll(rootTools(vm))
-        for (group in listOf("audio", "text", "effects", "overlay", "captions", "filters", "background")) addAll(groupTools(vm, group, pickers))
-    }.filter { !it.divider && it.enabled }.distinctBy { it.label }
-    val effects = io.github.artcraftandroid.capcraft.ui.editor.panels.rememberPackages("effect")
-        .filter { it.category !in setOf("Cutout", "Color", "Basic", "Text") }
+    val all = remember(selected?.id, row, vm.isCollage) {
+        buildList {
+            if (selected != null && row != null) addAll(clipTools(vm, selected, row, pickers))
+            addAll(categoryTools(vm, "cut", pickers))
+            for (group in listOf("audio", "text", "effects", "overlay", "captions", "filters", "background")) {
+                addAll(groupTools(vm, group, pickers))
+            }
+        }.filter { !it.divider && it.enabled }.distinctBy { it.label }
+    }
+    val allEffects = io.github.artcraftandroid.capcraft.ui.editor.panels.rememberPackages("effect")
+    val effects = remember(allEffects) {
+        allEffects.filter { it.category !in setOf("Cutout", "Color", "Basic", "Text") }
+    }
     val words = query.trim()
-    val tools = if (words.isEmpty()) emptyList() else all.filter { it.label.contains(words, ignoreCase = true) }
-    val found = if (words.isEmpty()) emptyList() else effects.filter { it.name.contains(words, ignoreCase = true) }.take(8)
+    val tools = remember(words, all) {
+        if (words.isEmpty()) emptyList() else all.filter { it.label.contains(words, ignoreCase = true) }
+    }
+    val found = remember(words, effects) {
+        if (words.isEmpty()) emptyList() else effects.filter { it.name.contains(words, ignoreCase = true) }.take(8)
+    }
 
-    /** The clip a suggestion acts on: the selected picture, or the main clip under the playhead. */
     fun target() = selected?.takeIf { it.kind == "video" || it.kind == "image" } ?: vm.mainClipAtPlayhead()
 
-    androidx.activity.compose.BackHandler(onBack = onClose)
+    BackHandler(onBack = onClose)
     Box(
-        Modifier.fillMaxSize().background(Color(0x99000000))
-            .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = onClose),
+        Modifier
+            .fillMaxSize()
+            .background(Color(0xB8000000))
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClose),
     ) {
         Column(
-            Modifier.fillMaxSize().statusBarsPadding().padding(top = 76.dp)
+            Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .padding(top = 60.dp)
                 .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
-                .background(Palette.DockSelected)
-                .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {}
-                .navigationBarsPadding().imePadding(),
+                .background(Palette.Panel)
+                .border(1.dp, Palette.Rim, RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+                .navigationBarsPadding()
+                .imePadding(),
         ) {
-            Row(Modifier.fillMaxWidth().height(60.dp).padding(start = 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.fillMaxWidth().height(2.dp).background(Palette.Accent))
+            Row(
+                Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Box(Modifier.weight(1f)) {
-                    io.github.artcraftandroid.capcraft.ui.editor.panels.SearchField(query, { query = it }, "Describe what you want to do")
+                    io.github.artcraftandroid.capcraft.ui.editor.panels.SearchField(query, { query = it }, "Search tools, effects, actions")
                 }
                 Text(
-                    "Done",
-                    style = Type.BodyStrong.copy(color = Palette.Text, fontSize = 16.sp),
-                    modifier = Modifier.clickable(onClick = onClose).padding(horizontal = 12.dp, vertical = 8.dp),
+                    "CLOSE",
+                    style = Type.Badge.copy(color = Palette.Accent, fontSize = 11.sp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .clickable(onClick = onClose)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
                 )
             }
-            Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+            Box(Modifier.fillMaxWidth().height(0.75.dp).background(Palette.Divider))
+            Column(
+                Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 10.dp),
+            ) {
                 if (words.isEmpty()) {
-                    SearchHeading("Recommended")
+                    SearchHeading("Quick actions")
                     listOf<Pair<String, () -> Unit>>(
-                        "Flip video horizontally" to { target()?.let { vm.mirror(it) } ?: run { vm.message = "Add a clip first" } },
-                        "Add auto captions" to { vm.panel = Panel.Captions },
-                        "Reduce video noise" to {
+                        "Mirror active clip horizontally" to { target()?.let { vm.mirror(it) } ?: run { vm.message = "Add a clip first" } },
+                        "Open Auto Captions" to { vm.panel = Panel.Captions },
+                        "Toggle Noise Reduction" to {
                             target()?.let { vm.toggleCleaner(it, "concat.denoise", "Noise reduction") } ?: run { vm.message = "Add a clip first" }
                         },
                     ).forEach { (line, act) ->
-                        Text(
-                            line,
-                            style = Type.Body.copy(color = Palette.DockText, fontSize = 14.sp),
-                            modifier = Modifier.fillMaxWidth().clickable { onClose(); act() }.padding(vertical = 9.dp),
-                        )
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(Palette.Card)
+                                .border(0.75.dp, Palette.Divider, RoundedCornerShape(6.dp))
+                                .clickable { onClose(); act() }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(Modifier.size(3.dp, 14.dp).background(Palette.Accent))
+                            Spacer(Modifier.width(10.dp))
+                            Text(line, style = Type.Body.copy(color = Palette.Text, fontSize = 13.sp), modifier = Modifier.weight(1f))
+                            Glyph(LucideIcons.ChevronRight, Palette.TextMuted, size = 14.dp)
+                        }
                     }
-                    Spacer(Modifier.height(18.dp))
-                    SearchHeading("Trending")
-                    SearchSubheading("Effects") {
+                    Spacer(Modifier.height(14.dp))
+                    SearchSubheading("Featured FX") {
                         onClose()
                         vm.panel = Panel.Packages("effect", Panel.Target.Layer)
                     }
-                    EffectRow(vm, effects.filter { it.id in TRENDING_EFFECTS }.sortedBy { TRENDING_EFFECTS.indexOf(it.id) }) { e ->
+                    EffectRow(vm, effects.filter { it.id in FEATURED_EFFECTS }.sortedBy { FEATURED_EFFECTS.indexOf(it.id) }) { e ->
                         onClose()
                         vm.addLayer(e.id, e.name)
                     }
                     Spacer(Modifier.height(16.dp))
-                    SearchSubheading("Sounds") {
+                    SearchSubheading("Built-in sounds") {
                         onClose()
                         vm.panel = Panel.SoundFx
                     }
                     io.github.artcraftandroid.capcraft.ui.editor.panels.TRENDING_SOUNDS.forEach { name ->
-                        Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(52.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xFF3A3A3A)), contentAlignment = Alignment.Center) {
-                                Glyph(LucideIcons.Music, Palette.DockText, size = 22.dp)
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 3.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(Palette.Card)
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                Modifier.size(38.dp).clip(RoundedCornerShape(4.dp)).background(Palette.Elevated),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Glyph(LucideIcons.Music, Palette.SignalCyan, size = 18.dp)
                             }
-                            Spacer(Modifier.width(14.dp))
+                            Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(name, style = Type.Body.copy(color = Palette.Text, fontSize = 15.sp))
+                                Text(name, style = Type.Body.copy(color = Palette.Text, fontSize = 13.sp))
                                 val seconds = io.github.artcraftandroid.capcraft.ui.editor.panels.soundFxSeconds(name) ?: 0.0
-                                Text("00:%02d".format(kotlin.math.ceil(seconds).toInt()), style = Type.Small.copy(fontSize = 12.sp, color = Palette.TextSecondary))
+                                Text("00:%02d".format(kotlin.math.ceil(seconds).toInt()), style = Type.Timecode.copy(fontSize = 10.sp, color = Palette.TextMuted))
                             }
                             Box(
-                                Modifier.size(36.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Color(0xFF3A3A3A)).clickable {
-                                    io.github.artcraftandroid.capcraft.ui.editor.panels.addSoundFx(vm, name, scope)
-                                    onClose()
-                                },
+                                Modifier
+                                    .size(30.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(Palette.AccentSoft)
+                                    .border(0.75.dp, Palette.Accent.copy(alpha = 0.5f), RoundedCornerShape(4.dp))
+                                    .clickable {
+                                        io.github.artcraftandroid.capcraft.ui.editor.panels.addSoundFx(vm, name, scope)
+                                        onClose()
+                                    },
                                 contentAlignment = Alignment.Center,
-                            ) { Glyph(LucideIcons.Plus, Palette.Text, size = 18.dp, description = "Add $name") }
+                            ) { Glyph(LucideIcons.Plus, Palette.Accent, size = 16.dp, description = "Add $name") }
                         }
                     }
-                    Spacer(Modifier.height(24.dp))
+                    Spacer(Modifier.height(20.dp))
                 } else {
                     if (tools.isEmpty() && found.isEmpty()) {
-                        Text("Nothing by that name", style = Type.Small, modifier = Modifier.padding(vertical = 24.dp))
+                        Text("No matching tools or effects", style = Type.Small, modifier = Modifier.padding(vertical = 24.dp))
                     }
                     if (tools.isNotEmpty()) {
                         SearchHeading("Tools")
                         tools.chunked(4).forEach { line ->
-                            Row(Modifier.fillMaxWidth()) {
+                            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 line.forEach { tool ->
-                                    Box(Modifier.weight(1f).height(80.dp), contentAlignment = Alignment.Center) {
-                                        ToolItem(tool.copy(action = { onClose(); tool.action() }))
-                                    }
+                                    DeckActionTile(
+                                        tool = tool.copy(action = { onClose(); tool.action() }),
+                                        accent = Palette.Accent,
+                                        modifier = Modifier.weight(1f),
+                                    )
                                 }
                                 repeat(4 - line.size) { Spacer(Modifier.weight(1f)) }
                             }
@@ -710,39 +963,50 @@ fun ToolSearch(vm: EditorViewModel, onClose: () -> Unit) {
     }
 }
 
-/** A section's title in the search sheet. */
 @Composable
 private fun SearchHeading(title: String) {
-    Text(title, style = Type.BodyStrong.copy(color = Palette.Text, fontSize = 17.sp), modifier = Modifier.padding(top = 8.dp, bottom = 6.dp))
+    Text(
+        title.uppercase(),
+        style = Type.Badge.copy(color = Palette.TextSecondary, fontSize = 11.sp, letterSpacing = 0.8.sp),
+        modifier = Modifier.padding(top = 6.dp, bottom = 6.dp),
+    )
 }
 
-/** A trending shelf's name, and More at the right to open its whole panel. */
 @Composable
 private fun SearchSubheading(title: String, onMore: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = Type.Body.copy(color = Palette.DockText, fontSize = 14.sp), modifier = Modifier.weight(1f))
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            title.uppercase(),
+            style = Type.Badge.copy(color = Palette.TextSecondary, fontSize = 11.sp, letterSpacing = 0.8.sp),
+            modifier = Modifier.weight(1f),
+        )
         Row(Modifier.clickable(onClick = onMore).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("More", style = Type.Small.copy(color = Palette.TextSecondary, fontSize = 13.sp))
-            Glyph(LucideIcons.ChevronRight, Palette.TextSecondary, size = 16.dp)
+            Text("ALL", style = Type.Badge.copy(color = Palette.Accent, fontSize = 10.sp))
+            Glyph(LucideIcons.ChevronRight, Palette.Accent, size = 14.dp)
         }
     }
 }
 
-/** Up to four effects across: the frame at the playhead through each, its name under it. */
 @Composable
 private fun EffectRow(
     vm: EditorViewModel,
     line: List<io.github.artcraftandroid.capcraft.core.PackageInfo>,
     onPick: (io.github.artcraftandroid.capcraft.core.PackageInfo) -> Unit,
 ) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         line.forEach { e ->
             Column(Modifier.weight(1f).clickable { onPick(e) }, horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(6.dp))) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(1f)
+                        .clip(RoundedCornerShape(4.dp))
+                        .border(0.75.dp, Palette.Divider, RoundedCornerShape(4.dp)),
+                ) {
                     io.github.artcraftandroid.capcraft.ui.editor.panels.PreviewTile(vm, e.id)
                 }
                 Spacer(Modifier.height(4.dp))
-                Text(e.name, style = Type.Small.copy(color = Palette.TextSecondary, fontSize = 11.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(e.name, style = Type.Small.copy(color = Palette.TextSecondary, fontSize = 10.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         repeat(4 - line.size) { Spacer(Modifier.weight(1f)) }

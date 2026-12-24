@@ -81,8 +81,6 @@ fun EnterCaptionsPage(vm: EditorViewModel) {
     var voice by remember { mutableStateOf<Int?>(null) }
     var busy by remember { mutableStateOf<Pair<String, Float>?>(null) }
     var refresh by remember { mutableStateOf(0) }
-    // a press of Next waiting on the voice's download
-    var afterDownload by remember { mutableStateOf(false) }
     // the script is written full screen, as the reference's card opens it
     var writing by remember { mutableStateOf(false) }
     if (writing) FullTextEditor(words, onBack = { writing = false }) { typed ->
@@ -117,7 +115,7 @@ fun EnterCaptionsPage(vm: EditorViewModel) {
         }
         busy = "Reading aloud" to 0f
         scope.launch(Threads.commands) {
-            runCatching { s.enterCaptionsSpoken(words, at, m.id, v, listener(scope, vm, { busy = it }, { refresh++; if (afterDownload) { afterDownload = false } })) }
+            runCatching { s.enterCaptionsSpoken(words, at, m.id, v, listener(scope, vm, { busy = it }, { refresh++ })) }
                 .onFailure { e -> launch(Dispatchers.Main) { busy = null; vm.message = e.userMessage } }
         }
     }
@@ -225,7 +223,7 @@ fun EnterCaptionsPage(vm: EditorViewModel) {
                     Spacer(Modifier.height(6.dp))
                     LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth(), color = Palette.Accent, trackColor = Palette.Disabled)
                     Spacer(Modifier.height(10.dp))
-                    Text("Cancel", style = Type.BodyStrong, modifier = Modifier.clickable { runCatching { cancelSpeech() }; busy = null; afterDownload = false })
+                    Text("Cancel", style = Type.BodyStrong, modifier = Modifier.clickable { runCatching { cancelSpeech() }; busy = null })
                 }
                 Spacer(Modifier.height(16.dp))
             }

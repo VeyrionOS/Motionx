@@ -142,10 +142,8 @@ fun PanelHost(vm: EditorViewModel) {
 }
 
 /**
- * A panel's frame: a sheet with rounded top corners, its title and a confirm tick in a bar (under
- * the content, or over it with [titleOnTop]). Compact by default, so the timeline stays in sight;
- * [tall] for shelves of choices, which cover the timeline up to the play bar; [towering] for a
- * library to browse, which also covers the lower part of the preview.
+ * Motionx Inspector Deck: architectural dark sheet with a crisp vermilion top hairline,
+ * top header bar by default (never mimics CapCut's bottom tick bar), bold title, and DONE button.
  */
 @Composable
 fun PanelFrame(
@@ -154,16 +152,15 @@ fun PanelFrame(
     height: Dp = 230.dp,
     tall: Boolean = false,
     towering: Boolean = false,
-    titleOnTop: Boolean = false,
+    titleOnTop: Boolean = true,
     left: (@Composable () -> Unit)? = null,
-    /** In place of the title: the panel's own tabs, in the bar beside the tick. */
+    /** In place of the title: the panel's own tabs, in the bar beside the confirm button. */
     header: (@Composable () -> Unit)? = null,
     onDone: () -> Unit = { vm.panel = null },
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val tallHeight = vm.timelineHeight + EditorMetrics.DockHeight
     val target = when {
-        // the top of the preview stays in sight over the sheet
         towering -> maxOf(tallHeight, vm.areaHeight + EditorMetrics.DockHeight - 235.dp)
         tall -> tallHeight
         else -> height
@@ -171,18 +168,41 @@ fun PanelFrame(
     val full = androidx.compose.animation.core.animateDpAsState(target, label = "sheet").value
     val bar: @Composable () -> Unit = {
         Row(
-            Modifier.fillMaxWidth().height(50.dp).padding(horizontal = if (header != null) 0.dp else 12.dp),
+            Modifier
+                .fillMaxWidth()
+                .height(46.dp)
+                .background(Palette.Chrome)
+                .padding(horizontal = if (header != null) 4.dp else 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (header != null) {
                 Box(Modifier.weight(1f)) { header() }
             } else {
                 Box(Modifier.weight(1f)) { left?.invoke() }
-                Text(title, style = Type.BodyStrong.copy(fontSize = 16.sp, color = Palette.DockText))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(3.dp, 12.dp).background(Palette.Accent))
+                    Spacer(Modifier.width(7.dp))
+                    Text(
+                        title.uppercase(),
+                        style = Type.Badge.copy(fontSize = 11.sp, color = Palette.Text, letterSpacing = 0.7.sp),
+                    )
+                }
             }
-            Box(Modifier.then(if (header != null) Modifier.padding(end = 12.dp) else Modifier.weight(1f)), contentAlignment = Alignment.CenterEnd) {
-                Box(Modifier.size(44.dp).clickable(onClick = onDone), contentAlignment = Alignment.Center) {
-                    Glyph(LucideIcons.Check, Palette.Accent, size = 24.dp, description = "Done")
+            Box(
+                Modifier.then(if (header != null) Modifier.padding(end = 6.dp) else Modifier.weight(1f)),
+                contentAlignment = Alignment.CenterEnd,
+            ) {
+                Box(
+                    Modifier
+                        .height(28.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Palette.AccentSoft)
+                        .border(0.75.dp, Palette.Accent.copy(alpha = 0.55f), RoundedCornerShape(4.dp))
+                        .clickable(onClick = onDone)
+                        .padding(horizontal = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("DONE", style = Type.Badge.copy(color = Palette.Accent, fontSize = 10.sp))
                 }
             }
         }
@@ -190,22 +210,17 @@ fun PanelFrame(
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
+            .clip(RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp))
             .background(Palette.Panel)
-            .border(0.75.dp, Palette.Divider, RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
+            .border(1.dp, Palette.Rim, RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp))
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
             .navigationBarsPadding()
             .imePadding(),
     ) {
-        if (titleOnTop) {
-            bar()
-            Box(Modifier.fillMaxWidth().height(0.75.dp).background(Palette.Divider))
-            Column(Modifier.fillMaxWidth().height(full - 51.dp)) { content() }
-        } else {
-            Column(Modifier.fillMaxWidth().height(full - 50.5.dp)) { content() }
-            Box(Modifier.fillMaxWidth().height(0.75.dp).background(Palette.Divider))
-            bar()
-        }
+        Box(Modifier.fillMaxWidth().height(2.dp).background(Palette.Accent))
+        bar()
+        Box(Modifier.fillMaxWidth().height(0.75.dp).background(Palette.Divider))
+        Column(Modifier.fillMaxWidth().height((full - 49.dp).coerceAtLeast(80.dp))) { content() }
     }
 }
 
@@ -297,8 +312,8 @@ fun ValueSlider(
 val LocalSolidThumbs = androidx.compose.runtime.staticCompositionLocalOf { false }
 
 /**
- * CapCraft's slider: a 2dp track, cyan where it is set, a ring for a thumb, and the value above it
- * while a finger is on it, fading a moment after it lifts.
+ * Motionx precision slider: 2dp track, vermilion fill where active, ring or solid thumb,
+ * and floating readout while dragging.
  */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable

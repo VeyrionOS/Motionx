@@ -32,9 +32,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.artcraftandroid.capcraft.core.SpeechListener
 import io.github.artcraftandroid.capcraft.core.SpeechModel
-import io.github.artcraftandroid.capcraft.core.TimelineView
 import io.github.artcraftandroid.capcraft.core.TranscriptLine
 import io.github.artcraftandroid.capcraft.core.TranscriptListener
 import io.github.artcraftandroid.capcraft.core.cancelSpeech
@@ -61,12 +59,9 @@ fun TranscriptPanel(vm: EditorViewModel) {
     val scope = rememberCoroutineScope()
     var model by remember { mutableStateOf<SpeechModel?>(null) }
     var job by remember { mutableStateOf<Pair<String, Float>?>(null) }
-    var refresh by remember { mutableStateOf(0) }
-    // set by a finished download, so transcribing follows on its own
-    var then by remember { mutableStateOf(false) }
     val lines = vm.transcript
 
-    LaunchedEffect(refresh) {
+    LaunchedEffect(Unit) {
         model = withContext(Threads.thumbnails) {
             runCatching { captionModels().filter { it.id == "tiny" || it.id == "base" } }.getOrDefault(emptyList())
                 .let { list -> list.firstOrNull { it.downloaded } ?: list.firstOrNull() }
@@ -104,29 +99,6 @@ fun TranscriptPanel(vm: EditorViewModel) {
             }
         }
     }
-    val download = remember {
-        object : SpeechListener {
-            override fun onProgress(fraction: Float, stage: String) {
-                scope.launch(Dispatchers.Main) { job = stageName(stage) to fraction }
-            }
-
-            override fun onDone(result: TimelineView?) {
-                scope.launch(Dispatchers.Main) {
-                    job = null
-                    then = true
-                    refresh++
-                }
-            }
-
-            override fun onFailed(message: String) {
-                scope.launch(Dispatchers.Main) {
-                    job = null
-                    vm.message = message
-                }
-            }
-        }
-    }
-
     fun transcribe() {
         val m = model ?: return
         if (!m.downloaded) {
@@ -138,12 +110,6 @@ fun TranscriptPanel(vm: EditorViewModel) {
         scope.launch(Threads.commands) {
             runCatching { s.transcript(m.id, listener) }
                 .onFailure { e -> launch(Dispatchers.Main) { job = null; vm.message = e.userMessage } }
-        }
-    }
-    LaunchedEffect(model) {
-        if (then && model?.downloaded == true) {
-            then = false
-            transcribe()
         }
     }
 

@@ -5,9 +5,14 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -22,16 +27,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.text.drawText
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,12 +41,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.findRootCoordinates
@@ -53,6 +60,7 @@ import androidx.compose.ui.platform.AndroidUiDispatcher
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -63,49 +71,56 @@ import io.github.artcraftandroid.capcraft.engine.clock
 import io.github.artcraftandroid.capcraft.engine.intoBitmap
 import io.github.artcraftandroid.capcraft.ui.Glyph
 import io.github.artcraftandroid.capcraft.ui.LucideIcons
-import io.github.artcraftandroid.capcraft.ui.MaterialIcons
 import io.github.artcraftandroid.capcraft.ui.Palette
 import io.github.artcraftandroid.capcraft.ui.Type
 import io.github.artcraftandroid.capcraft.ui.common.Toast
 import io.github.artcraftandroid.capcraft.ui.editor.panels.PanelHost
 import io.github.artcraftandroid.capcraft.ui.export.ExportScreen
+import java.io.File
+import kotlin.math.abs
+import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.min
-import kotlin.math.roundToInt
 
+/**
+ * Motionx original Studio Editor layout:
+ * - Studio Header (back, project title + autosave state, tool search, target spec & Render trigger)
+ * - Framed Monitor Stage with live tabular timecode HUD, guides toggle, and fullscreen control
+ * - Precision Transport Console (step -1/+1 frame, play/pause, split/linkage, keyframe, undo/redo)
+ * - Multi-track Precision Timeline with fixed track-header rail
+ * - 2-Tier Category Command Deck (distinct from single scrolling bottom icon docks)
+ */
 @Composable
 fun EditorScreen(path: String, incoming: List<Uri>, then: String? = null, close: () -> Unit) {
     val app = LocalContext.current.applicationContext as Application
     val vm: EditorViewModel = viewModel(key = path, factory = EditorViewModel.Factory(app, path))
     val scope = rememberCoroutineScope()
     var exporting by remember { mutableStateOf(false) }
+
     LaunchedEffect(Unit) { vm.open(incoming, then) }
-    // the picker marks what this project holds already
-    androidx.compose.runtime.DisposableEffect(path) {
+
+    DisposableEffect(path) {
         io.github.artcraftandroid.capcraft.ui.common.MediaPick.project = path
         onDispose { io.github.artcraftandroid.capcraft.ui.common.MediaPick.project = null }
     }
-    // a project gets its cover as soon as it has a picture, in case the app is not left cleanly
+
     val hasMedia = (vm.timeline?.durationUs ?: 0L) > 0L
     LaunchedEffect(hasMedia) {
-        if (hasMedia && !java.io.File(vm.path, "cover.jpg").exists()) saveCover(vm)
+        if (hasMedia && !File(vm.path, "cover.jpg").exists()) saveCover(vm)
     }
 
-    // Saved, cover and all, whenever the app goes to the background: it may not come back.
+    // Flush project state on the application-lifetime scope so background transitions never lose edits.
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    androidx.compose.runtime.DisposableEffect(lifecycle) {
+    DisposableEffect(lifecycle) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) {
                 vm.stop()
-                scope.launch {
-                    saveCover(vm)
-                    vm.saveNow()
-                }
+                vm.flushInBackground(onCover = { saveCover(vm) })
             }
         }
         lifecycle.lifecycle.addObserver(observer)
@@ -138,46 +153,53 @@ fun EditorScreen(path: String, incoming: List<Uri>, then: String? = null, close:
         }
     }
 
-    // The player's clock, once a frame, while playing.
+    // Playback clock driven per display frame.
     LaunchedEffect(vm.playing) {
         if (!vm.playing) return@LaunchedEffect
         withContext(AndroidUiDispatcher.Main) {
             while (isActive && vm.playing) {
-                androidx.compose.runtime.withFrameNanos { }
+                withFrameNanos { }
                 vm.tick()
             }
         }
     }
 
-    // how far above the screen's foot the preview ends: a notice shows just above it, as the reference's do
     var belowPreview by remember { mutableStateOf(0f) }
-    val density = androidx.compose.ui.platform.LocalDensity.current
+    val density = LocalDensity.current
+
     Box(Modifier.fillMaxSize().background(Palette.EditorTop)) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
-            TopBar(vm = vm, onClose = ::leave, onExport = ::export)
+            StudioHeader(vm = vm, onClose = ::leave, onExport = ::export)
+            Box(Modifier.fillMaxWidth().height(0.75.dp).background(Palette.Divider))
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                // the preview and the timeline share what the bars leave, about 60:40
                 val free = maxHeight - EditorMetrics.PlayBarHeight
-                val timelineHeight = maxOf(EditorMetrics.TimelineHeight, free * 0.4f)
+                val timelineHeight = maxOf(EditorMetrics.TimelineHeight, free * 0.41f)
                 vm.timelineHeight = timelineHeight
                 vm.areaHeight = maxHeight
                 Column(Modifier.fillMaxSize()) {
                     Box(
-                        Modifier.weight(1f).fillMaxWidth().onGloballyPositioned { at ->
-                            val root = at.findRootCoordinates().size.height
-                            belowPreview = root - at.boundsInRoot().bottom
-                        },
+                        Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .onGloballyPositioned { at ->
+                                val root = at.findRootCoordinates().size.height
+                                belowPreview = root - at.boundsInRoot().bottom
+                            },
                     ) {
-                        // under the full-screen player it is hidden, and would make every frame a second time
-                        if (!vm.fullscreen) Preview(vm, Modifier.fillMaxSize())
+                        if (!vm.fullscreen) {
+                            MonitorStage(vm, Modifier.fillMaxSize())
+                        }
                     }
-                    PlayBar(vm)
+                    TransportConsole(vm)
+                    Box(Modifier.fillMaxWidth().height(0.75.dp).background(Palette.Divider))
                     Box(Modifier.fillMaxWidth().height(timelineHeight)) {
                         Timeline(vm, Modifier.fillMaxSize())
                     }
                 }
             }
-            Box(Modifier.fillMaxWidth().background(Palette.Timeline).navigationBarsPadding()) { Dock(vm) }
+            Box(Modifier.fillMaxWidth().background(Palette.Chrome).navigationBarsPadding()) {
+                Dock(vm)
+            }
         }
         PanelHost(vm)
         if (vm.recording && vm.prompter.isNotBlank()) Teleprompter(vm.prompter)
@@ -189,62 +211,126 @@ fun EditorScreen(path: String, incoming: List<Uri>, then: String? = null, close:
         if (exporting) {
             ExportScreen(vm, onClose = { exporting = false }, onHome = { exporting = false; leave() })
         }
-        Toast(vm.message, bottom = with(density) { belowPreview.toDp() } + 28.dp) { vm.message = null }
+        Toast(vm.message, bottom = with(density) { belowPreview.toDp() } + 24.dp) { vm.message = null }
     }
 }
 
-/** Sizes shared by the editor's parts. */
+/** Shared structural dimensions for Motionx Studio. */
 object EditorMetrics {
-    val TopBarHeight = 50.dp
-    val PlayBarHeight = 40.dp
+    val TopBarHeight = 52.dp
+    val PlayBarHeight = 48.dp
     val TimelineHeight = 236.dp
-    val DockHeight = 70.dp
+    val DockHeight = 104.dp
+    val TrackHeaderWidth = 46.dp
 }
 
 @Composable
-private fun TopBar(vm: EditorViewModel, onClose: () -> Unit, onExport: () -> Unit) {
+private fun StudioHeader(vm: EditorViewModel, onClose: () -> Unit, onExport: () -> Unit) {
+    val t = vm.timeline
+    val short = t?.let { min(it.width.toInt(), it.height.toInt()) } ?: 1080
+    val targetLabel = when {
+        vm.exportPhoto -> "IMG"
+        vm.exportGif -> "GIF"
+        else -> "${resolutionLabel(vm.exportResolution ?: short)}·${vm.exportFps}"
+    }
+    val saveLabel = when (vm.saveState) {
+        SaveState.SAVING -> "Saving…"
+        SaveState.DIRTY -> "Unsaved"
+        SaveState.ERROR -> "Save error"
+        SaveState.SAVED -> if (vm.recoveredFromCrash) "Recovered" else "Saved"
+        SaveState.IDLE -> "Offline"
+    }
+    val saveColor = when (vm.saveState) {
+        SaveState.SAVING -> Palette.SignalAmber
+        SaveState.DIRTY -> Palette.SignalAmber
+        SaveState.ERROR -> Palette.Danger
+        SaveState.SAVED -> Palette.SignalGreen
+        SaveState.IDLE -> Palette.TextTertiary
+    }
+
     Row(
-        Modifier.fillMaxWidth().height(EditorMetrics.TopBarHeight).padding(horizontal = 4.dp),
+        Modifier
+            .fillMaxWidth()
+            .height(EditorMetrics.TopBarHeight)
+            .background(Palette.Chrome)
+            .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.padding(start = 6.dp).size(44.dp, 50.dp).clickable(onClick = onClose), contentAlignment = Alignment.Center) {
-            Glyph(LucideIcons.X, Palette.DockText, size = 26.dp, description = "Close")
+        Box(
+            Modifier
+                .size(38.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(Palette.Card)
+                .border(0.75.dp, Palette.Divider, RoundedCornerShape(8.dp))
+                .clickable(onClick = onClose),
+            contentAlignment = Alignment.Center,
+        ) {
+            Glyph(LucideIcons.ChevronLeft, Palette.Text, size = 20.dp, description = "Back to library")
         }
-        // finding a tool by its name, beside the close button as the reference has it
-        Box(Modifier.size(44.dp, 50.dp).clickable { vm.stop(); vm.toolSearch = true }, contentAlignment = Alignment.Center) {
-            Glyph(LucideIcons.Search, Palette.DockText, size = 24.dp, description = "Find a tool")
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                t?.name?.ifBlank { "Untitled Sequence" } ?: "Loading…",
+                style = Type.BodyStrong.copy(fontSize = 14.sp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(6.dp).clip(CircleShape).background(saveColor))
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    saveLabel,
+                    style = Type.Tiny.copy(color = Palette.TextSecondary, fontSize = 10.sp),
+                    maxLines = 1,
+                )
+            }
         }
-        Spacer(Modifier.weight(1f))
-        val t = vm.timeline
-        val short = t?.let { min(it.width.toInt(), it.height.toInt()) } ?: 1080
+        Box(
+            Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .clickable { vm.stop(); vm.toolSearch = true },
+            contentAlignment = Alignment.Center,
+        ) {
+            Glyph(LucideIcons.Search, Palette.DockText, size = 19.dp, description = "Find tool")
+        }
+        Spacer(Modifier.width(6.dp))
+        // Combined output spec selector + Render trigger unique to Motionx
         Row(
             Modifier
                 .height(34.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(Palette.Chip)
-                .clickable { vm.panel = null; vm.exportSheet = true }
-                .padding(start = 12.dp, end = 8.dp),
+                .clip(RoundedCornerShape(7.dp))
+                .background(Palette.Card)
+                .border(0.75.dp, Palette.Rim, RoundedCornerShape(7.dp)),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                if (vm.exportGif) "GIF" else resolutionLabel(vm.exportResolution ?: short),
-                style = Type.BodyStrong.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
-            )
-            Glyph(MaterialIcons.ArrowDropDown, Palette.Text, size = 20.dp)
+            Row(
+                Modifier
+                    .fillMaxHeight()
+                    .clickable { vm.panel = null; vm.exportSheet = true }
+                    .padding(horizontal = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    targetLabel,
+                    style = Type.Timecode.copy(fontSize = 11.sp, color = Palette.DockText),
+                )
+            }
+            Box(Modifier.width(0.75.dp).fillMaxHeight().background(Palette.Rim))
+            Row(
+                Modifier
+                    .fillMaxHeight()
+                    .background(Palette.Accent)
+                    .clickable(onClick = onExport)
+                    .padding(horizontal = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "Render",
+                    style = Type.BodyStrong.copy(color = Palette.OnAccent, fontSize = 12.5.sp),
+                )
+            }
         }
-        Spacer(Modifier.width(9.dp))
-        Box(
-            Modifier
-                .height(34.dp)
-                .width(70.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(Palette.Accent)
-                .clickable(onClick = onExport),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text("Export", style = Type.BodyStrong.copy(color = Palette.OnAccent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold))
-        }
-        Spacer(Modifier.width(14.dp))
     }
 }
 
@@ -255,13 +341,101 @@ fun resolutionLabel(short: Int): String = when {
     else -> "${short}P"
 }
 
+/** Calibrated framed monitor stage with live corner timecode HUD and optional safe-frame guides. */
+@Composable
+private fun MonitorStage(vm: EditorViewModel, modifier: Modifier) {
+    val t = vm.timeline
+    Box(modifier.background(Palette.EditorTop).padding(horizontal = 10.dp, vertical = 6.dp)) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .clip(RoundedCornerShape(6.dp))
+                .background(Color(0xFF040507))
+                .border(0.75.dp, Palette.Divider, RoundedCornerShape(6.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Preview(vm, Modifier.fillMaxSize())
+            if (t != null) {
+                // Top-left live timecode readout
+                Row(
+                    Modifier
+                        .align(Alignment.TopStart)
+                        .padding(8.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(Color(0xCC0A0C10))
+                        .border(0.5.dp, Palette.Rim.copy(alpha = 0.8f), RoundedCornerShape(5.dp))
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val fps = if (t.fpsDen > 0L) (t.fpsNum.toFloat() / t.fpsDen.toFloat()).roundToInt() else 30
+                    Text(
+                        timecodeExact(vm.playhead, fps),
+                        style = Type.Timecode.copy(fontSize = 11.sp, color = if (vm.playing) Palette.Accent else Palette.Text),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text("${fps}fps", style = Type.Tiny.copy(fontSize = 9.5.sp, color = Palette.TextTertiary))
+                }
+                // Top-right quick stage switches: guides & fullscreen
+                Row(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Box(
+                        Modifier
+                            .size(30.dp)
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(if (vm.showGuides) Palette.AccentSoft else Color(0xCC0A0C10))
+                            .border(
+                                0.5.dp,
+                                if (vm.showGuides) Palette.Accent else Palette.Rim.copy(alpha = 0.8f),
+                                RoundedCornerShape(5.dp),
+                            )
+                            .clickable { vm.showGuides = !vm.showGuides },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Glyph(
+                            LucideIcons.Grid3x3,
+                            if (vm.showGuides) Palette.Accent else Palette.DockText,
+                            size = 15.dp,
+                            description = "Safe guides",
+                        )
+                    }
+                    Box(
+                        Modifier
+                            .size(30.dp)
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(Color(0xCC0A0C10))
+                            .border(0.5.dp, Palette.Rim.copy(alpha = 0.8f), RoundedCornerShape(5.dp))
+                            .clickable { vm.fullscreen = true },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Glyph(LucideIcons.Expand, Palette.DockText, size = 15.dp, description = "Full screen")
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun timecodeExact(us: Long, fps: Int): String {
+    val safeFps = fps.coerceAtLeast(1)
+    val safeUs = us.coerceAtLeast(0L)
+    val totalSeconds = safeUs / 1_000_000L
+    val mins = totalSeconds / 60L
+    val secs = totalSeconds % 60L
+    val frames = ((safeUs % 1_000_000L) * safeFps / 1_000_000L).coerceIn(0L, (safeFps - 1).toLong())
+    return "%02d:%02d:%02d".format(mins, secs, frames)
+}
+
 /**
  * The composited frame at the playhead. While paused, every playhead or edit change asks for a new
  * frame (the newest wins); while playing, each frame of the timeline is drawn once, when the display reaches it.
  */
 @Composable
 fun Preview(vm: EditorViewModel, modifier: Modifier) {
-    BoxWithConstraints(modifier.background(Palette.EditorTop), contentAlignment = Alignment.Center) {
+    BoxWithConstraints(modifier.background(Color(0xFF040507)), contentAlignment = Alignment.Center) {
         val t = vm.timeline
         if (t == null) {
             CircularProgressIndicator(color = Palette.Accent, modifier = Modifier.size(28.dp), strokeWidth = 2.dp)
@@ -272,7 +446,6 @@ fun Preview(vm: EditorViewModel, modifier: Modifier) {
         val boxH = with(density) { maxHeight.toPx() }
         val aspect = t.width.toFloat() / t.height.toFloat().coerceAtLeast(1f)
         val (shownW, shownH) = if (boxW / boxH > aspect) (boxH * aspect) to boxH else boxW to (boxW / aspect)
-        // the frame the engine draws: the shown size, at most 1080 on its short side
         val cap = min(1f, 1080f / min(shownW, shownH).coerceAtLeast(1f))
         val frameW = ((shownW * cap).roundToInt() / 2 * 2).coerceAtLeast(2)
         val frameH = ((shownH * cap).roundToInt() / 2 * 2).coerceAtLeast(2)
@@ -282,9 +455,12 @@ fun Preview(vm: EditorViewModel, modifier: Modifier) {
                 .size(with(density) { shownW.toDp() }, with(density) { shownH.toDp() })
                 .background(Color.Black),
         ) {
-            image?.let { Image(it, contentDescription = null, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxSize()) }
-            // while drawing, the finger draws on the frame instead of moving what is on it
-            // the eyedropper's tap goes to the picture, not into a stroke
+            image?.let {
+                Image(it, contentDescription = null, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxSize())
+            }
+            if (vm.showGuides && !vm.fullscreen) {
+                CompositionGuides(Modifier.fillMaxSize())
+            }
             if (vm.panel == Panel.Draw && vm.pickColor == null) {
                 io.github.artcraftandroid.capcraft.ui.editor.panels.DrawSurface(Modifier.fillMaxSize())
             } else if (vm.panel == Panel.Tracking || vm.panel == Panel.CameraTracking) {
@@ -300,15 +476,43 @@ fun Preview(vm: EditorViewModel, modifier: Modifier) {
             }
         }
         if (t.rows.all { it.clips.isEmpty() }) {
-            Text("Add media to start editing", style = Type.Small)
+            Text("Import media to start cutting", style = Type.Small)
         }
+    }
+}
+
+/** Rule-of-thirds and safe-title frame guides drawn cleanly over the monitor. */
+@Composable
+private fun CompositionGuides(modifier: Modifier) {
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val line = Color.White.copy(alpha = 0.24f)
+        val safe = Palette.Accent.copy(alpha = 0.38f)
+        // Rule of thirds
+        drawLine(line, Offset(w / 3f, 0f), Offset(w / 3f, h), 1f)
+        drawLine(line, Offset(2f * w / 3f, 0f), Offset(2f * w / 3f, h), 1f)
+        drawLine(line, Offset(0f, h / 3f), Offset(w, h / 3f), 1f)
+        drawLine(line, Offset(0f, 2f * h / 3f), Offset(w, 2f * h / 3f), 1f)
+        // Safe action inset (5%)
+        drawRect(
+            safe,
+            topLeft = Offset(w * 0.05f, h * 0.05f),
+            size = Size(w * 0.90f, h * 0.90f),
+            style = Stroke(1f),
+        )
+        // Center crosshair
+        val cx = w / 2f
+        val cy = h / 2f
+        val arm = 8.dp.toPx()
+        drawLine(line, Offset(cx - arm, cy), Offset(cx + arm, cy), 1f)
+        drawLine(line, Offset(cx, cy - arm), Offset(cx, cy + arm), 1f)
     }
 }
 
 /** How long the playhead rests after a scrub before the monitor shows the exact frame, milliseconds. */
 private const val SCRUB_REST_MS = 150L
 
-/** Counts the frames a drag of the playhead gets and how long each took, logged when it rests, as playback logs its rate. */
 private class ScrubMeter {
     private var frames = 0
     private var busy = 0L
@@ -324,16 +528,13 @@ private class ScrubMeter {
     fun rest(width: Int, height: Int) {
         if (frames == 0) return
         val span = (last - first).coerceAtLeast(1L)
-        android.util.Log.d("CapCraft", "scrub %d frames, %.1f fps, %.1f ms a frame at %dx%d".format(frames, frames * 1e9 / span, busy / 1e6 / frames, width, height))
+        android.util.Log.d("Motionx", "scrub %d frames, %.1f fps, %.1f ms a frame at %dx%d".format(frames, frames * 1e9 / span, busy / 1e6 / frames, width, height))
         frames = 0
         busy = 0L
     }
 }
 
-/**
- * Three bitmaps the engine draws into in turn: the one on screen, the one made ahead of it while playing, and one
- * more, so the one on screen is never written mid-frame.
- */
+/** Triple-buffered bitmaps so the displayed frame is never written mid-render. */
 private class FrameBuffers {
     private val bitmaps = arrayOfNulls<Bitmap>(3)
     private var next = 0
@@ -341,6 +542,11 @@ private class FrameBuffers {
     fun put(b: Bitmap) {
         bitmaps[next] = b
         next = (next + 1) % bitmaps.size
+    }
+    /** Drops references cleanly so GC reclaims memory without risking recycled-bitmap draws on HWUI. */
+    fun release() {
+        bitmaps.fill(null)
+        next = 0
     }
 }
 
@@ -351,12 +557,18 @@ private fun rememberFrames(vm: EditorViewModel, width: Int, height: Int): ImageB
     val meter = remember { ScrubMeter() }
     val session = vm.session
     val revision = vm.timeline?.revision
+
+    DisposableEffect(Unit) {
+        onDispose {
+            image = null
+            vm.lastFrame = null
+            buffers.release()
+        }
+    }
+
     LaunchedEffect(session, revision, width, height, vm.playing) {
         val s = session ?: return@LaunchedEffect
         if (vm.playing) {
-            // which frame of the timeline an instant falls in, and the instant a frame is made for: a quarter of the way
-            // in, as the engine takes the frame nearest the time it is asked for, and the middle was a tie that
-            // rounding settled both ways, so one frame in three came back as the one before it
             val num = (vm.timeline?.fpsNum ?: 30L).coerceAtLeast(1L)
             val den = (vm.timeline?.fpsDen ?: 1L).coerceAtLeast(1L)
             fun frameAt(us: Long) = us * num / (den * 1_000_000L)
@@ -377,10 +589,7 @@ private fun rememberFrames(vm: EditorViewModel, width: Int, height: Int): ImageB
             var since = System.nanoTime()
             withContext(AndroidUiDispatcher.Main) {
                 while (isActive && vm.playing) {
-                    // each frame of the timeline is made once, while the one before it is on screen, and shown on the
-                    // display frame the playhead reaches it; one the engine was too slow for is skipped, not caught up
-                    // on, so the picture keeps time with the sound
-                    androidx.compose.runtime.withFrameNanos { }
+                    withFrameNanos { }
                     val frame = frameAt(vm.playhead)
                     if (frame == shown) continue
                     if (shown >= 0 && frame > shown + 1) skipped += frame - shown - 1
@@ -390,7 +599,7 @@ private fun rememberFrames(vm: EditorViewModel, width: Int, height: Int): ImageB
                     frames++
                     val now = System.nanoTime()
                     if (now - since >= 2_000_000_000L) {
-                        android.util.Log.d("CapCraft", "preview %.1f fps at %dx%d, %d frames skipped".format(frames * 1e9 / (now - since), width, height, skipped))
+                        android.util.Log.d("Motionx", "preview %.1f fps at %dx%d, %d frames skipped".format(frames * 1e9 / (now - since), width, height, skipped))
                         frames = 0
                         skipped = 0
                         since = now
@@ -412,15 +621,11 @@ private fun rememberFrames(vm: EditorViewModel, width: Int, height: Int): ImageB
                 image = b.asImageBitmap()
             }
             var rest: Job? = null
-            // every frame made is shown, and the next is made for wherever the playhead is by then:
-            // a drag moves it faster than frames are made, and waiting for it to hold still showed few
             snapshotFlow { vm.playhead }.conflate().collect { playhead ->
                 rest?.cancel()
-                // the last frame, not the black just past it, at the very end
                 val end = vm.timeline?.durationUs ?: 0L
                 val at = if (end > 0 && playhead >= end) (end - 34_000).coerceAtLeast(0) else playhead
                 if (SystemClock.uptimeMillis() - vm.scrubbedAt < SCRUB_REST_MS) {
-                    // under a finger, the light scrub copy; once the playhead rests, the exact frame
                     show(at, Motion.SCRUBBING)
                     rest = launch {
                         delay(SCRUB_REST_MS)
@@ -436,89 +641,165 @@ private fun rememberFrames(vm: EditorViewModel, width: Int, height: Int): ImageB
     return image
 }
 
+/**
+ * Motionx original Transport Console: left-aligned precision playback & frame-step controls,
+ * centered tabular duration / contextual split trigger, and right-aligned history & keyframe wells.
+ */
 @Composable
-private fun PlayBar(vm: EditorViewModel) {
+private fun TransportConsole(vm: EditorViewModel) {
     val t = vm.timeline
+    val canUndo = t?.canUndo == true
+    val canRedo = t?.canRedo == true
+    val sel = vm.selectedClip
+    val mainAt = vm.mainClipAtPlayhead()
+    val splittable = (sel ?: mainAt)?.let { c ->
+        vm.playhead > c.startUs + 30_000 && vm.playhead < c.startUs + c.durationUs - 30_000
+    } == true
+
     Row(
-        Modifier.fillMaxWidth().height(EditorMetrics.PlayBarHeight).padding(horizontal = 10.dp),
+        Modifier
+            .fillMaxWidth()
+            .height(EditorMetrics.PlayBarHeight)
+            .background(Palette.Chrome)
+            .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(40.dp).clickable { vm.fullscreen = true }, contentAlignment = Alignment.Center) {
-                Glyph(LucideIcons.Expand, Palette.DockText, size = 24.dp, description = "Full screen")
+        // Left: precision transport deck
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Box(
+                Modifier
+                    .size(32.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Palette.Card)
+                    .clickable { vm.stepFrame(-1) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Glyph(LucideIcons.ChevronLeft, Palette.DockText, size = 16.dp, description = "Previous frame")
+            }
+            Box(
+                Modifier
+                    .size(38.dp, 32.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(if (vm.playing) Palette.Accent else Palette.CardPressed)
+                    .border(
+                        1.dp,
+                        if (vm.playing) Palette.Accent else Palette.Rim,
+                        RoundedCornerShape(6.dp),
+                    )
+                    .clickable { vm.togglePlay() },
+                contentAlignment = Alignment.Center,
+            ) {
+                Glyph(
+                    if (vm.playing) LucideIcons.Pause else LucideIcons.Play,
+                    Color.White,
+                    size = 16.dp,
+                    description = if (vm.playing) "Pause" else "Play",
+                )
+            }
+            Box(
+                Modifier
+                    .size(32.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Palette.Card)
+                    .clickable { vm.stepFrame(1) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Glyph(LucideIcons.ChevronRight, Palette.DockText, size = 16.dp, description = "Next frame")
             }
         }
-        Box(
-            Modifier.size(38.dp).clip(RoundedCornerShape(19.dp)).background(Palette.Card).clickable { vm.togglePlay() },
-            contentAlignment = Alignment.Center,
+
+        Spacer(Modifier.weight(1f))
+
+        // Center: live duration / quick split trigger
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Glyph(if (vm.playing) LucideIcons.Pause else LucideIcons.Play, Palette.Text, size = 20.dp, description = if (vm.playing) "Pause" else "Play")
-        }
-        Row(Modifier.weight(1f), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-            val canUndo = t?.canUndo == true
-            val canRedo = t?.canRedo == true
-            val sel = vm.selectedClip
-            if (sel == null) {
-                // the linkage switch: what sits over a main clip follows it, or stays put
-                Box(Modifier.size(36.dp).clickable { vm.toggleLinkage() }, contentAlignment = Alignment.Center) {
-                    LinkageGlyph(vm.linkageOn)
+            Text(
+                clock(vm.timeline?.durationUs ?: 0L),
+                style = Type.Timecode.copy(fontSize = 11.sp, color = Palette.TextSecondary),
+            )
+            if (splittable) {
+                val target = sel ?: mainAt
+                Row(
+                    Modifier
+                        .height(28.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(Palette.AccentSoft)
+                        .border(0.75.dp, Palette.Accent.copy(alpha = 0.6f), RoundedCornerShape(5.dp))
+                        .clickable {
+                            target?.let { c -> vm.edit { split(listOf(c.id), vm.playhead) } }
+                        }
+                        .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Glyph(LucideIcons.Scissors, Palette.Accent, size = 13.dp)
+                    Spacer(Modifier.width(4.dp))
+                    Text("Cut", style = Type.Tiny.copy(color = Palette.Accent, fontWeight = FontWeight.SemiBold, fontSize = 10.5.sp))
                 }
             }
-            if (sel != null && sel.kind != "layer") {
-                val onKey = sel.keysUs.any { kotlin.math.abs(sel.startUs + it - vm.playhead) <= 34_000 }
+        }
+
+        Spacer(Modifier.weight(1f))
+
+        // Right: keyframe / linkage + Undo / Redo
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (sel == null) {
+                Box(
+                    Modifier
+                        .size(32.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(if (vm.linkageOn) Palette.CardPressed else Palette.Card)
+                        .clickable { vm.toggleLinkage() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Glyph(
+                        if (vm.linkageOn) LucideIcons.Link2 else LucideIcons.Unlink2,
+                        if (vm.linkageOn) Palette.SignalCyan else Palette.TextTertiary,
+                        size = 16.dp,
+                        description = if (vm.linkageOn) "Track sync on" else "Track sync off",
+                    )
+                }
+            } else if (sel.kind != "layer") {
+                val onKey = sel.keysUs.any { abs(sel.startUs + it - vm.playhead) <= 34_000 }
                 val inside = vm.playhead >= sel.startUs && vm.playhead <= sel.startUs + sel.durationUs
                 Box(
-                    Modifier.size(36.dp).clickable(enabled = inside) { vm.stop(); vm.edit { toggleKeyframe(sel.id, vm.playhead) } },
+                    Modifier
+                        .size(32.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(if (onKey) Palette.AccentSoft else Palette.Card)
+                        .clickable(enabled = inside) { vm.stop(); vm.edit { toggleKeyframe(sel.id, vm.playhead) } },
                     contentAlignment = Alignment.Center,
                 ) {
                     Glyph(
                         if (onKey) LucideIcons.DiamondMinus else LucideIcons.DiamondPlus,
-                        if (!inside) Palette.Disabled else if (onKey) Palette.Accent else Palette.DockText,
-                        size = 24.dp,
+                        if (!inside) Palette.Disabled else if (onKey) Palette.SignalAmber else Palette.DockText,
+                        size = 17.dp,
                         description = if (onKey) "Remove keyframe" else "Add keyframe",
                     )
                 }
             }
-            Box(Modifier.size(36.dp).clickable(enabled = canUndo) { vm.stop(); vm.step(back = true) }, contentAlignment = Alignment.Center) {
-                Glyph(LucideIcons.Undo2, if (canUndo) Palette.DockText else Palette.Disabled, size = 23.dp, description = "Undo")
+            Box(
+                Modifier
+                    .size(32.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Palette.Card)
+                    .clickable(enabled = canUndo) { vm.stop(); vm.step(back = true) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Glyph(LucideIcons.Undo2, if (canUndo) Palette.DockText else Palette.Disabled, size = 16.dp, description = "Undo")
             }
-            Box(Modifier.size(36.dp).clickable(enabled = canRedo) { vm.stop(); vm.step(back = false) }, contentAlignment = Alignment.Center) {
-                Glyph(LucideIcons.Redo2, if (canRedo) Palette.DockText else Palette.Disabled, size = 23.dp, description = "Redo")
+            Box(
+                Modifier
+                    .size(32.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Palette.Card)
+                    .clickable(enabled = canRedo) { vm.stop(); vm.step(back = false) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Glyph(LucideIcons.Redo2, if (canRedo) Palette.DockText else Palette.Disabled, size = 16.dp, description = "Redo")
             }
         }
-    }
-}
-
-/**
- * The linkage switch's mark: a frame with a second, open one over its corner - what sits over a
- * clip, held to it - and ON or OFF in that corner.
- */
-@Composable
-private fun LinkageGlyph(on: Boolean) {
-    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
-    val label = if (on) "ON" else "OFF"
-    androidx.compose.foundation.Canvas(Modifier.size(26.dp)) {
-        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(1.6.dp.toPx())
-        val tint = Palette.DockText
-        val r = androidx.compose.ui.geometry.CornerRadius(2.5.dp.toPx())
-        drawRoundRect(tint, Offset(1.dp.toPx(), 1.dp.toPx()), androidx.compose.ui.geometry.Size(12.dp.toPx(), 13.dp.toPx()), r, style = stroke)
-        // the second frame: its left edge a bracket, open where the first one shows through
-        val x0 = 9.dp.toPx()
-        val y0 = 7.dp.toPx()
-        val x1 = 23.dp.toPx()
-        val y1 = 22.dp.toPx()
-        val w = 1.6.dp.toPx()
-        // the front frame hides the back one where they overlap
-        drawRect(Palette.EditorTop, Offset(x0 - w / 2, y0 - w / 2), androidx.compose.ui.geometry.Size(x1 - x0 + w, y1 - y0 + w))
-        drawLine(tint, Offset(x0 + 3.dp.toPx(), y0), Offset(x1, y0), w)
-        drawLine(tint, Offset(x1, y0), Offset(x1, y1 - 7.dp.toPx()), w)
-        drawLine(tint, Offset(x0, y0 + 3.dp.toPx()), Offset(x0, y1), w)
-        drawLine(tint, Offset(x0, y1), Offset(x0 + 3.dp.toPx(), y1), w)
-        val text = measurer.measure(
-            label,
-            androidx.compose.ui.text.TextStyle(color = tint, fontSize = 7.5.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
-        )
-        drawText(text, topLeft = Offset(x1 - text.size.width + 1.dp.toPx(), y1 - text.size.height + 2.dp.toPx()))
     }
 }
 
@@ -526,72 +807,104 @@ private fun LinkageGlyph(on: Boolean) {
 private fun FullscreenPreview(vm: EditorViewModel) {
     Column(Modifier.fillMaxSize().background(Palette.Black).statusBarsPadding().navigationBarsPadding()) {
         Box(Modifier.weight(1f).fillMaxWidth()) { Preview(vm, Modifier.fillMaxSize()) }
-        Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(40.dp).clickable { vm.togglePlay() }, contentAlignment = Alignment.Center) {
-                Glyph(if (vm.playing) LucideIcons.Pause else LucideIcons.Play, Palette.Text, size = 26.dp)
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(58.dp)
+                .background(Palette.Chrome)
+                .border(0.75.dp, Palette.Divider)
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Palette.Card)
+                    .clickable { vm.togglePlay() },
+                contentAlignment = Alignment.Center,
+            ) {
+                Glyph(if (vm.playing) LucideIcons.Pause else LucideIcons.Play, Palette.Text, size = 20.dp)
             }
-            Text(clock(vm.playhead), style = Type.Small.copy(color = Palette.Text))
+            Spacer(Modifier.width(10.dp))
+            Text(clock(vm.playhead), style = Type.Timecode.copy(color = Palette.Text))
             Box(Modifier.weight(1f).padding(horizontal = 12.dp)) { Scrubber(vm) }
-            Text(clock(vm.timeline?.durationUs ?: 0), style = Type.Small)
-            Box(Modifier.size(40.dp).clickable { vm.fullscreen = false }, contentAlignment = Alignment.Center) {
-                Glyph(LucideIcons.Minimize, Palette.Text, size = 20.dp, description = "Exit full screen")
+            Text(clock(vm.timeline?.durationUs ?: 0), style = Type.Timecode.copy(color = Palette.TextSecondary))
+            Spacer(Modifier.width(8.dp))
+            Box(
+                Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Palette.Card)
+                    .clickable { vm.fullscreen = false },
+                contentAlignment = Alignment.Center,
+            ) {
+                Glyph(LucideIcons.Minimize, Palette.Text, size = 18.dp, description = "Exit full screen")
             }
         }
     }
 }
 
-/** The full-screen player's scrubber: a thin line, white as far as the playhead, and a ring there. */
 @Composable
 private fun Scrubber(vm: EditorViewModel) {
     val end = (vm.timeline?.durationUs ?: 0L).coerceAtLeast(1L)
     val fraction = (vm.playhead.toFloat() / end).coerceIn(0f, 1f)
-    androidx.compose.foundation.Canvas(
-        Modifier.fillMaxWidth().height(32.dp).pointerInput(end) {
-            val r = 8.dp.toPx()
-            fun at(x: Float) = ((x - r) / (size.width - 2 * r)).coerceIn(0f, 1f)
-            awaitEachGesture {
-                val down = awaitFirstDown()
-                vm.scrub((at(down.position.x) * end).toLong())
-                while (true) {
-                    val e = awaitPointerEvent()
-                    val c = e.changes.firstOrNull { it.id == down.id } ?: break
-                    if (!c.pressed) break
-                    vm.scrub((at(c.position.x) * end).toLong())
-                    c.consume()
+    Canvas(
+        Modifier
+            .fillMaxWidth()
+            .height(32.dp)
+            .pointerInput(end) {
+                val r = 8.dp.toPx()
+                fun at(x: Float) = ((x - r) / (size.width - 2 * r)).coerceIn(0f, 1f)
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    vm.scrub((at(down.position.x) * end).toLong())
+                    while (true) {
+                        val e = awaitPointerEvent()
+                        val c = e.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!c.pressed) break
+                        vm.scrub((at(c.position.x) * end).toLong())
+                        c.consume()
+                    }
                 }
-            }
-        },
+            },
     ) {
-        val r = 8.dp.toPx()
+        val r = 7.dp.toPx()
         val cy = size.height / 2
         val x = r + (size.width - 2 * r) * fraction
-        drawLine(Color(0xFF5A5A5A), Offset(r, cy), Offset(size.width - r, cy), 1.5.dp.toPx())
-        drawLine(Color.White, Offset(r, cy), Offset(x, cy), 1.5.dp.toPx())
-        drawCircle(Palette.Black, r - 1.dp.toPx(), Offset(x, cy))
-        drawCircle(Color.White, r - 1.dp.toPx(), Offset(x, cy), style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
+        drawLine(Palette.Rim, Offset(r, cy), Offset(size.width - r, cy), 3.dp.toPx())
+        drawLine(Palette.Accent, Offset(r, cy), Offset(x, cy), 3.dp.toPx())
+        drawRect(
+            Palette.Text,
+            topLeft = Offset(x - 3.dp.toPx(), cy - r),
+            size = Size(6.dp.toPx(), r * 2),
+        )
     }
 }
 
 @Composable
 private fun Busy(label: String) {
     Box(
-        Modifier.fillMaxSize().background(Color(0x88000000)).clickable(enabled = true, onClick = {}),
+        Modifier.fillMaxSize().background(Color(0x99000000)).clickable(enabled = true, onClick = {}),
         contentAlignment = Alignment.Center,
     ) {
         Column(
-            Modifier.clip(RoundedCornerShape(12.dp)).background(Palette.Panel).padding(24.dp),
+            Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .background(Palette.Panel)
+                .border(1.dp, Palette.Rim, RoundedCornerShape(10.dp))
+                .padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            CircularProgressIndicator(color = Palette.Accent, modifier = Modifier.size(32.dp), strokeWidth = 2.5.dp)
+            CircularProgressIndicator(color = Palette.Accent, modifier = Modifier.size(30.dp), strokeWidth = 2.5.dp)
             Spacer(Modifier.height(12.dp))
-            Text(label, style = Type.Body)
+            Text(label, style = Type.BodyStrong)
         }
     }
 }
 
-/** The project's cover: its first frame, small, saved beside the document for the home screen. */
+/** Saves the project's cover frame beside the document for the Library screen. */
 private suspend fun saveCover(vm: EditorViewModel) {
-    // a picture from the album, chosen in the cover editor, is kept as it is
     if (vm.coverAt < 0) return
     val s = vm.session ?: return
     val t = vm.timeline ?: return
@@ -610,22 +923,29 @@ private suspend fun saveCover(vm: EditorViewModel) {
 @Suppress("unused")
 private fun Modifier.fullHeight() = this.fillMaxHeight()
 
-/** The teleprompter: the script in a dark band over the top of the picture, rolling up slowly. */
 @Composable
 private fun Teleprompter(script: String) {
     val scroll = androidx.compose.foundation.rememberScrollState()
     LaunchedEffect(script) {
-        // about four words a second, as people read aloud
-        val words = script.split(Regex("\\s+")).size
-        kotlinx.coroutines.delay(800)
-        scroll.animateScrollTo(scroll.maxValue, androidx.compose.animation.core.tween(durationMillis = words * 250, easing = androidx.compose.animation.core.LinearEasing))
+        val words = script.split(Regex("\\s+")).size.coerceAtLeast(1)
+        delay(800)
+        scroll.animateScrollTo(
+            scroll.maxValue,
+            androidx.compose.animation.core.tween(durationMillis = words * 250, easing = androidx.compose.animation.core.LinearEasing),
+        )
     }
     Box(Modifier.fillMaxSize().statusBarsPadding().padding(top = EditorMetrics.TopBarHeight + 8.dp, start = 16.dp, end = 16.dp)) {
         Box(
-            Modifier.fillMaxWidth().height(180.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xCC000000))
-                .verticalScroll(scroll, enabled = false).padding(horizontal = 16.dp, vertical = 12.dp),
+            Modifier
+                .fillMaxWidth()
+                .height(180.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color(0xD90A0C10))
+                .border(1.dp, Palette.Rim, RoundedCornerShape(8.dp))
+                .verticalScroll(scroll, enabled = false)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
-            Text(script, style = Type.Title.copy(fontSize = 22.sp, lineHeight = 30.sp, color = Color.White))
+            Text(script, style = Type.Title.copy(fontSize = 21.sp, lineHeight = 29.sp, color = Color.White))
         }
     }
 }

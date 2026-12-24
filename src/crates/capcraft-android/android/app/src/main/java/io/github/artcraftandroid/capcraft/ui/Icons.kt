@@ -13,7 +13,7 @@ import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-/** The stroke weight CapCraft draws Lucide's 24-unit icons with: a little lighter than Lucide's 2. */
+/** The stroke weight Motionx draws Lucide's 24-unit icons with: lighter than Lucide's default 2. */
 const val ICON_STROKE = 1.5f
 
 /** A Lucide icon from its SVG path strings (see `LucideIconsTask` in app/build.gradle.kts). */

@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Jareer and Concat contributors
 // SPDX-FileCopyrightText: 2026 CapCraft contributors
+// SPDX-FileCopyrightText: 2026 Veyrion (Motionx)
 
 //! Writing the timeline to a video file: one export at a time, on a thread
 //! of its own, reporting through a listener and stopping when asked.
 //!
-//! The file is written into the app's cache; the app publishes it to the
-//! phone's Movies folder once it is finished.
+//! The file is written into the app's cache; incomplete output files are
+//! removed on failure or cancellation, and the app publishes the finished
+//! video into Movies/Motionx.
 
 use std::sync::Arc;
 
@@ -30,7 +32,7 @@ pub trait ExportListener: Send + Sync {
 /// How the file is made.
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct ExportSettings {
-    /// The output's short side in pixels (720, 1080, 1440, 2160); the long
+    /// The output's short side in pixels (480, 720, 1080, 1440, 2160); the long
     /// side follows the canvas's shape.
     pub resolution: u32,
     /// Frames a second (24, 25, 30, 50, 60).
@@ -47,10 +49,11 @@ pub struct ExportSettings {
 #[uniffi::export]
 pub fn export_size(width: u32, height: u32, resolution: u32) -> Vec<u32> {
     let short = width.min(height).max(1);
-    let scale = f64::from(resolution.max(2)) / f64::from(short);
+    let safe_res = resolution.clamp(144, 4320);
+    let scale = f64::from(safe_res) / f64::from(short);
     vec![
-        even((f64::from(width) * scale).round() as u32),
-        even((f64::from(height) * scale).round() as u32),
+        even((f64::from(width.max(2)) * scale).round().max(2.0) as u32),
+        even((f64::from(height.max(2)) * scale).round().max(2.0) as u32),
     ]
 }
 
@@ -58,10 +61,10 @@ pub fn export_size(width: u32, height: u32, resolution: u32) -> Vec<u32> {
 /// what phone cameras record at.
 #[uniffi::export]
 pub fn suggested_bitrate_kbps(width: u32, height: u32, fps: u32) -> u32 {
-    let pixels = f64::from(width) * f64::from(height);
-    // a fifth of a bit a pixel a frame: about 12 Mbps for 1080p at 30 fps, what phone editors suggest
+    let pixels = f64::from(width.max(2)) * f64::from(height.max(2));
+    // a fifth of a bit a pixel a frame: about 12 Mbps for 1080p at 30 fps
     let per_frame = pixels * 0.2;
-    ((per_frame * f64::from(fps.max(1)) / 1000.0) as u32).clamp(1000, 120_000)
+    ((per_frame * f64::from(fps.clamp(1, 120)) / 1000.0) as u32).clamp(1000, 120_000)
 }
 
 /// Starts writing `session`'s timeline as `settings` say. Refused while
@@ -78,8 +81,9 @@ pub fn start_export(
         .begin()
         .map_err(|_| MobileError::Busy("An export is already running.".to_owned()))?;
     let request = session.export_request(&settings)?;
+    let cleanup_path = settings.output.clone();
     std::thread::Builder::new()
-        .name("capcraft-export".to_owned())
+        .name("motionx-export".to_owned())
         .spawn(move || {
             let cancel = job.cancel_handle();
             let mut last = -1.0f32;
@@ -92,7 +96,10 @@ pub fn start_export(
             });
             match result {
                 Ok(path) => listener.on_done(path),
-                Err(message) => listener.on_failed(message, job.cancelled()),
+                Err(message) => {
+                    let _ = std::fs::remove_file(&cleanup_path);
+                    listener.on_failed(message, job.cancelled());
+                }
             }
             drop(job);
         })
@@ -133,16 +140,23 @@ impl MobileSession {
     ) -> Result<concat_export::ExportRequest, MobileError> {
         self.with_session(|session| {
             let canvas = session.settings();
-            let size = export_size(canvas.width, canvas.height, settings.resolution);
+            let safe_res = settings.resolution.clamp(144, 4320);
+            let safe_fps = settings.fps.clamp(1, 120);
+            let size = export_size(canvas.width, canvas.height, safe_res);
             let (width, height) = (size[0], size[1]);
-            let bitrate = if settings.bitrate_kbps > 0 {
-                settings.bitrate_kbps
+            let base_bitrate = if settings.bitrate_kbps > 0 {
+                settings.bitrate_kbps.clamp(500, 150_000)
             } else {
-                suggested_bitrate_kbps(width, height, settings.fps)
+                let suggested = suggested_bitrate_kbps(width, height, safe_fps);
+                if settings.hevc {
+                    ((f64::from(suggested) * 0.72).round() as u32).clamp(500, 120_000)
+                } else {
+                    suggested
+                }
             };
             let spec = ExportSpec {
                 output: settings.output.clone(),
-                crf: 20,
+                crf: if settings.hevc { 22 } else { 20 },
                 preset: "veryfast".to_owned(),
                 codec: if settings.hevc {
                     VideoCodec::Hevc
@@ -152,7 +166,7 @@ impl MobileSession {
                 ten_bit: false,
                 // the target to hold; the phone's encoder holds it in VBR
                 rate_mode: RateMode::Cbr,
-                bitrate_kbps: bitrate,
+                bitrate_kbps: base_bitrate,
                 color_range: Default::default(),
                 hdr: false,
             };
@@ -175,7 +189,7 @@ impl MobileSession {
             );
             request.width = width;
             request.height = height;
-            request.rate_num = i64::from(settings.fps.max(1));
+            request.rate_num = i64::from(safe_fps);
             request.rate_den = 1;
             Ok(request)
         })
