@@ -95,8 +95,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * The home screens' colours: light, as the reference's are, or dark while the phone is in dark mode.
- * The editor is dark either way.
+ * Motionx home screens' colours: obsidian studio dark mode (primary identity), and a crisp cool slate
+ * light theme when the device uses light mode. The editor stays dark either way.
  */
 private class HomeColors(
     val dark: Boolean,
@@ -107,8 +107,9 @@ private class HomeColors(
     val Muted: Color,
     val Hairline: Color,
     val Tile: Color,
-    /** The create cards over the picture. */
+    /** The create cards over the hero. */
     val Card: Color,
+    val CardPrimary: Color,
     /** Sheets and dialogs over the tabs. */
     val Sheet: Color,
     /** Text fields and Cancel buttons. */
@@ -122,43 +123,49 @@ private class HomeColors(
     /** The tools pages' wash, top to bottom, and their round buttons. */
     val Wash: List<Color>,
     val Round: Color,
+    /** Subtle surface for the quick-tool grid tiles. */
+    val ToolTile: Color,
 )
 
 private val LightHome = HomeColors(
     dark = false,
-    Background = Color.White,
-    Ink = Color(0xFF161823),
+    Background = Color(0xFFF6F7FA),
+    Ink = Color(0xFF0F131A),
     OnInk = Color.White,
-    Muted = Color(0xFF8A8B91),
-    Hairline = Color(0xFFECECEE),
-    Tile = Color(0xFFF1F1F3),
-    Card = Color(0xC7FFFFFF),
+    Muted = Color(0xFF667085),
+    Hairline = Color(0xFFE4E7EC),
+    Tile = Color(0xFFECEEF3),
+    Card = Color(0xEBFFFFFF),
+    CardPrimary = Color(0xF5FFFFFF),
     Sheet = Color.White,
-    Field = Color(0xFFF1F2F4),
-    Grabber = Color(0xFFDADADD),
-    Ring = Color(0xFFC4C4C8),
-    More = Color(0xFFC6D1DB),
-    Wash = listOf(Color(0xFFA6D3F2), Color(0xFFDDE3E8)),
-    Round = Color(0xFFEFF2F5),
+    Field = Color(0xFFEFF1F5),
+    Grabber = Color(0xFFD0D5DD),
+    Ring = Color(0xFFBCC3CE),
+    More = Color(0xFF1E2430),
+    Wash = listOf(Color(0xFFFCE8E3), Color(0xFFF4F6FA)),
+    Round = Color(0xFFFFFFFF),
+    ToolTile = Color(0xFFFFFFFF),
 )
 
-/** The same pages in the editor's blacks and greys. */
+/** Motionx's signature obsidian cinema theme. */
 private val DarkHome = HomeColors(
     dark = true,
     Background = Palette.Black,
     Ink = Palette.Text,
     OnInk = Palette.Black,
-    Muted = Color(0xFF9A9BA1),
+    Muted = Palette.TextSecondary,
     Hairline = Palette.Divider,
     Tile = Palette.Card,
-    Card = Color(0xC71A1A1A),
+    Card = Color(0xE614171F),
+    CardPrimary = Color(0xEBF9F9F9),
     Sheet = Palette.Panel,
-    Field = Palette.CardPressed,
-    Grabber = Palette.DockBack,
-    Ring = Color(0xFF5C5C60),
+    Field = Palette.Card,
+    Grabber = Color(0xFF3A4152),
+    Ring = Color(0xFF4A5266),
     More = Palette.CardPressed,
-    Wash = listOf(Color(0xFF15293A), Color(0xFF0B0B0D)),
-    Round = Color(0xFF262A30),
+    Wash = listOf(Color(0xFF231618), Color(0xFF0B0D12)),
+    Round = Palette.CardPressed,
+    ToolTile = Palette.Panel,
 )
 
 private val Home: HomeColors
@@ -531,6 +538,53 @@ fun HomeScreen(
 // ── Edit ──
 
 @Composable
+private fun MotionxMark(sizeDp: androidx.compose.ui.unit.Dp = 28.dp) {
+    val corner = sizeDp * 0.28f
+    Box(
+        Modifier
+            .size(sizeDp)
+            .clip(RoundedCornerShape(corner))
+            .background(Brush.linearGradient(listOf(Color(0xFF1C212E), Color(0xFF0C0E14))))
+            .border(0.75.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(corner)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(sizeDp * 0.64f)) {
+            val w = size.width
+            val h = size.height
+            val mLeft = androidx.compose.ui.graphics.Path().apply {
+                moveTo(w * 0.04f, h * 0.12f)
+                lineTo(w * 0.28f, h * 0.12f)
+                lineTo(w * 0.50f, h * 0.42f)
+                lineTo(w * 0.36f, h * 0.56f)
+                lineTo(w * 0.22f, h * 0.38f)
+                lineTo(w * 0.22f, h * 0.90f)
+                lineTo(w * 0.04f, h * 0.90f)
+                close()
+            }
+            val mRight = androidx.compose.ui.graphics.Path().apply {
+                moveTo(w * 0.96f, h * 0.12f)
+                lineTo(w * 0.72f, h * 0.12f)
+                lineTo(w * 0.55f, h * 0.36f)
+                lineTo(w * 0.68f, h * 0.50f)
+                lineTo(w * 0.78f, h * 0.38f)
+                lineTo(w * 0.78f, h * 0.90f)
+                lineTo(w * 0.96f, h * 0.90f)
+                close()
+            }
+            val playBlade = androidx.compose.ui.graphics.Path().apply {
+                moveTo(w * 0.42f, h * 0.33f)
+                lineTo(w * 0.80f, h * 0.54f)
+                lineTo(w * 0.42f, h * 0.75f)
+                close()
+            }
+            drawPath(mLeft, Color(0xFFF4F6FA))
+            drawPath(mRight, Color(0xFFC5CCD9))
+            drawPath(playBlade, Palette.Accent)
+        }
+    }
+}
+
+@Composable
 private fun EditTab(
     projects: List<ProjectSummary>,
     onNewVideo: () -> Unit,
@@ -544,70 +598,153 @@ private fun EditTab(
         Box(Modifier.fillMaxWidth()) {
             HeroArt(Modifier.matchParentSize())
             Column(Modifier.fillMaxWidth().statusBarsPadding()) {
-                Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    MotionxMark(30.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        "Motionx",
+                        style = TextStyle(color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp),
+                    )
                     Spacer(Modifier.weight(1f))
-                    Box(Modifier.size(44.dp).clip(RoundedCornerShape(22.dp)).clickable(onClick = onSearch), contentAlignment = Alignment.Center) {
-                        Glyph(LucideIcons.Search, Color.White, size = 24.dp, description = "Search projects")
+                    Box(
+                        Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.White.copy(alpha = 0.12f))
+                            .border(0.75.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(12.dp))
+                            .clickable(onClick = onSearch),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Glyph(LucideIcons.Search, Color.White, size = 19.dp, description = "Search projects")
                     }
                 }
-                Spacer(Modifier.height(176.dp))
+                Spacer(Modifier.height(104.dp))
                 Column(Modifier.padding(horizontal = 16.dp).clickable(onClick = onNewVideo)) {
-                    Text("Ready when you are", style = ink(14f, color = Color.White.copy(alpha = 0.92f)))
-                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        "Studio ready",
+                        style = ink(13f, FontWeight.Medium, Color(0xFFFFB2A3)),
+                    )
+                    Spacer(Modifier.height(4.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Make your next video", style = ink(21f, FontWeight.Bold, Color.White))
-                        Spacer(Modifier.width(6.dp))
-                        Box(Modifier.size(18.dp).clip(RoundedCornerShape(4.dp)).background(Color.White.copy(alpha = 0.3f)), contentAlignment = Alignment.Center) {
-                            Glyph(LucideIcons.ChevronRight, Color.White, size = 14.dp)
+                        Text(
+                            "Craft your next cut",
+                            style = TextStyle(color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp),
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Box(
+                            Modifier
+                                .size(24.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Palette.Accent),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Glyph(LucideIcons.ChevronRight, Color.White, size = 16.dp)
                         }
                     }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "Precision editing, colour, audio and export — on device.",
+                        style = ink(13f, color = Color.White.copy(alpha = 0.72f)),
+                    )
                 }
-                Spacer(Modifier.height(16.dp))
-                Row(Modifier.fillMaxWidth().height(112.dp).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CreateCard("New video", Modifier.weight(1.7f), onNewVideo) {
-                        Glyph(LucideIcons.Plus, Home.OnInk, size = 18.dp)
+                Spacer(Modifier.height(20.dp))
+                Row(
+                    Modifier.fillMaxWidth().height(114.dp).padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    CreateCard(
+                        label = "New video",
+                        subtitle = "Timeline studio",
+                        primary = true,
+                        modifier = Modifier.weight(1.55f),
+                        onClick = onNewVideo,
+                    ) {
+                        Glyph(LucideIcons.Plus, Color.White, size = 18.dp)
                     }
-                    CreateCard("Edit photo", Modifier.weight(1f), onCaptions) {
-                        Glyph(LucideIcons.Image, Home.OnInk, size = 16.dp)
+                    CreateCard(
+                        label = "Edit photo",
+                        subtitle = "Stills & collage",
+                        primary = false,
+                        modifier = Modifier.weight(1f),
+                        onClick = onCaptions,
+                    ) {
+                        Glyph(LucideIcons.Image, Home.Ink, size = 16.dp)
                     }
                 }
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(20.dp))
             }
         }
         if (projects.isNotEmpty()) {
-            // the recent projects scroll under a narrow card pinned at the right that opens them all,
-            // as the reference's strip
+            Row(
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Recent projects", style = ink(15f, FontWeight.SemiBold), modifier = Modifier.weight(1f))
+                Row(Modifier.clickable(onClick = onAllProjects).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("See all", style = ink(13f, FontWeight.Medium, Palette.Accent))
+                    Glyph(LucideIcons.ChevronRight, Palette.Accent, size = 15.dp)
+                }
+            }
             Box(Modifier.fillMaxWidth()) {
                 LazyRow(
-                    contentPadding = PaddingValues(start = 16.dp, end = 70.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(start = 16.dp, end = 74.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     items(projects.take(12), key = { it.path }) { p -> StripTile(p) { onOpen(p) } }
                 }
                 Box(
-                    Modifier.align(Alignment.CenterEnd).padding(end = 16.dp).size(46.dp, 70.dp)
-                        .clip(RoundedCornerShape(6.dp)).background(Home.More).clickable(onClick = onAllProjects),
+                    Modifier.align(Alignment.CenterEnd).padding(end = 16.dp).size(46.dp, 88.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Home.More)
+                        .border(0.75.dp, Home.Hairline, RoundedCornerShape(10.dp))
+                        .clickable(onClick = onAllProjects),
                     contentAlignment = Alignment.Center,
-                ) { Glyph(LucideIcons.ChevronRight, Color.White, size = 24.dp, description = "All projects") }
+                ) { Glyph(LucideIcons.ChevronRight, Color.White, size = 22.dp, description = "All projects") }
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(22.dp))
         }
+        Text(
+            "Quick tools",
+            style = ink(15f, FontWeight.SemiBold),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+        )
+        Spacer(Modifier.height(8.dp))
         SHORTCUTS.chunked(3).forEach { row ->
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 row.forEach { s ->
                     Column(
-                        Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).clickable { onShortcut(s) }.padding(vertical = 22.dp),
+                        Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Home.ToolTile)
+                            .border(0.75.dp, Home.Hairline, RoundedCornerShape(14.dp))
+                            .clickable { onShortcut(s) }
+                            .padding(vertical = 16.dp, horizontal = 6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Glyph(s.icon, Home.Ink, size = 26.dp)
-                        Spacer(Modifier.height(10.dp))
-                        Text(s.label, style = ink(13f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Box(
+                            Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(if (Home.dark) Palette.CardPressed else Color(0xFFF3F4F8)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Glyph(s.icon, Home.Ink, size = 20.dp)
+                        }
+                        Spacer(Modifier.height(9.dp))
+                        Text(s.label, style = ink(12f, FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(24.dp))
     }
 }
 
@@ -664,8 +801,8 @@ private fun ToolsSheet(title: String, tools: List<Triple<String, String, String>
 }
 
 /**
- * The picture at the top of Edit, our own: a cyan-to-violet wash with a few tilted frames, as of
- * clips on a timeline, fading to the page's colour at the bottom.
+ * Motionx hero art: deep obsidian cinema gradient with subtle coral-vermilion rim light and tilted
+ * timeline frame geometry fading seamlessly into the page surface.
  */
 @Composable
 private fun HeroArt(modifier: Modifier) {
@@ -673,48 +810,118 @@ private fun HeroArt(modifier: Modifier) {
     Canvas(modifier) {
         val w = size.width
         val h = size.height
-        drawRect(Brush.linearGradient(listOf(Color(0xFF27B9D9), Color(0xFF5C9CF0), Color(0xFF8B7CF2)), Offset.Zero, Offset(w, h * 0.8f)))
-        drawCircle(Brush.radialGradient(listOf(Color(0x66FFFFFF), Color.Transparent), Offset(w * 0.85f, h * 0.12f), w * 0.5f), w * 0.5f, Offset(w * 0.85f, h * 0.12f))
-        drawCircle(Brush.radialGradient(listOf(Color(0x40FFE4F2), Color.Transparent), Offset(w * 0.1f, h * 0.45f), w * 0.45f), w * 0.45f, Offset(w * 0.1f, h * 0.45f))
-        // a strip of frames running up the picture
-        rotate(-14f, Offset(w * 0.6f, h * 0.3f)) {
-            val fw = w * 0.2f
-            val fh = fw * 0.62f
+        drawRect(
+            Brush.linearGradient(
+                listOf(Color(0xFF0A0C12), Color(0xFF141824), Color(0xFF1D151B)),
+                Offset.Zero,
+                Offset(w, h * 0.9f),
+            ),
+        )
+        drawCircle(
+            Brush.radialGradient(
+                listOf(Color(0x66FF5436), Color(0x1AFF5436), Color.Transparent),
+                Offset(w * 0.88f, h * 0.14f),
+                w * 0.65f,
+            ),
+            w * 0.65f,
+            Offset(w * 0.88f, h * 0.14f),
+        )
+        drawCircle(
+            Brush.radialGradient(
+                listOf(Color(0x284D6FA8), Color.Transparent),
+                Offset(w * 0.12f, h * 0.42f),
+                w * 0.55f,
+            ),
+            w * 0.55f,
+            Offset(w * 0.12f, h * 0.42f),
+        )
+        rotate(-12f, Offset(w * 0.64f, h * 0.28f)) {
+            val fw = w * 0.22f
+            val fh = fw * 0.58f
             for (row in 0 until 2) {
                 for (i in -1 until 6) {
-                    val x = i * (fw + w * 0.025f) + row * fw * 0.5f
-                    val y = h * 0.16f + row * (fh + w * 0.03f)
-                    drawRoundRect(Color.White.copy(alpha = if ((i + row) % 3 == 0) 0.34f else 0.16f), Offset(x, y), Size(fw, fh), CornerRadius(fw * 0.08f))
+                    val x = i * (fw + w * 0.025f) + row * fw * 0.45f
+                    val y = h * 0.10f + row * (fh + w * 0.028f)
+                    val highlight = (i + row) % 4 == 0
+                    drawRoundRect(
+                        if (highlight) Palette.Accent.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.06f),
+                        Offset(x, y),
+                        Size(fw, fh),
+                        CornerRadius(fw * 0.08f),
+                    )
+                    drawRoundRect(
+                        Color.White.copy(alpha = if (highlight) 0.22f else 0.08f),
+                        Offset(x, y),
+                        Size(fw, fh),
+                        CornerRadius(fw * 0.08f),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(1f),
+                    )
                 }
             }
         }
-        // the page coming up under the cards
-        drawRect(Brush.verticalGradient(listOf(page.copy(alpha = 0f), page), startY = h * 0.68f, endY = h))
+        drawRect(Brush.verticalGradient(listOf(page.copy(alpha = 0f), page.copy(alpha = 0.82f), page), startY = h * 0.56f, endY = h))
     }
 }
 
-/** A create card over the picture: a dark rounded square with the glyph, the label under it. */
+/** A create card over the Motionx hero: crisp hairline surface, bold icon badge and clear label. */
 @Composable
-private fun CreateCard(label: String, modifier: Modifier, onClick: () -> Unit, glyph: @Composable () -> Unit) {
+private fun CreateCard(
+    label: String,
+    subtitle: String,
+    primary: Boolean,
+    modifier: Modifier,
+    onClick: () -> Unit,
+    glyph: @Composable () -> Unit,
+) {
+    val bg = if (primary) Brush.linearGradient(listOf(Color(0xFF211618), Color(0xFF171A24))) else SolidColor(Home.Card)
+    val borderColor = if (primary) Palette.Accent.copy(alpha = 0.45f) else Home.Hairline
     Column(
-        modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)).background(Home.Card).clickable(onClick = onClick),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+        modifier
+            .fillMaxSize()
+            .clip(RoundedCornerShape(16.dp))
+            .background(if (Home.dark) bg else SolidColor(Home.Card))
+            .border(1.dp, if (Home.dark) borderColor else Home.Hairline, RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        horizontalAlignment = Alignment.Start,
+        verticalArrangement = Arrangement.SpaceBetween,
     ) {
-        Box(Modifier.size(26.dp).clip(RoundedCornerShape(6.dp)).background(Home.Ink), contentAlignment = Alignment.Center) { glyph() }
-        Spacer(Modifier.height(10.dp))
-        Text(label, style = ink(15f, FontWeight.Medium), maxLines = 1)
+        Box(
+            Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(if (primary) Palette.Accent else if (Home.dark) Palette.CardPressed else Color(0xFFECEEF3)),
+            contentAlignment = Alignment.Center,
+        ) { glyph() }
+        Column {
+            Text(label, style = ink(15f, FontWeight.SemiBold), maxLines = 1)
+            Spacer(Modifier.height(1.dp))
+            Text(subtitle, style = ink(11.5f, color = Home.Muted), maxLines = 1)
+        }
     }
 }
 
-/** A recent project in the strip: its cover, its name over the bottom. */
+/** A recent project in the strip: rounded frame cover with dark contrast scrim and title. */
 @Composable
 private fun StripTile(p: ProjectSummary, onClick: () -> Unit) {
     val cover = rememberCover(p)
-    Box(Modifier.size(70.dp).clip(RoundedCornerShape(6.dp)).background(Home.Tile).clickable(onClick = onClick)) {
-        cover?.let { Image(it.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
-        Box(Modifier.fillMaxWidth().height(28.dp).align(Alignment.BottomCenter).background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x99000000)))))
-        Row(Modifier.align(Alignment.BottomStart).padding(horizontal = 5.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Box(
+        Modifier
+            .size(80.dp, 88.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(Home.Tile)
+            .border(0.75.dp, Home.Hairline, RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick),
+    ) {
+        if (cover != null) {
+            Image(cover.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        } else {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Glyph(LucideIcons.Film, Home.Muted, size = 20.dp)
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(34.dp).align(Alignment.BottomCenter).background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC06070A)))))
+        Row(Modifier.align(Alignment.BottomStart).padding(horizontal = 6.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
             Glyph(if (isPhoto(p)) LucideIcons.Image else LucideIcons.Scissors, Color.White, size = 10.dp)
             Spacer(Modifier.width(3.dp))
             Text(p.name.ifBlank { "Untitled" }, style = ink(10.5f, FontWeight.Medium, Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -808,7 +1015,7 @@ private fun ProjectsTab(
                     ) {
                         Text(label, style = ink(15f, if (on) FontWeight.SemiBold else FontWeight.Normal, if (on) Home.Ink else Home.Muted))
                         Spacer(Modifier.height(6.dp))
-                        Box(Modifier.size(28.dp, 2.dp).background(if (on) Home.Ink else Color.Transparent))
+                        Box(Modifier.size(28.dp, 2.5.dp).clip(RoundedCornerShape(2.dp)).background(if (on) Palette.Accent else Color.Transparent))
                     }
                 }
             }
@@ -878,19 +1085,17 @@ private fun ProjectsTab(
             Row(
                 Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(end = 14.dp, bottom = 14.dp)
+                    .padding(end = 16.dp, bottom = 16.dp)
                     .height(48.dp)
-                    .clip(RoundedCornerShape(24.dp))
+                    .clip(RoundedCornerShape(14.dp))
                     .background(Palette.Accent)
                     .clickable(onClick = onCreate)
-                    .padding(start = 14.dp, end = 18.dp),
+                    .padding(start = 16.dp, end = 20.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(Modifier.size(20.dp).clip(RoundedCornerShape(5.dp)).background(Color.White), contentAlignment = Alignment.Center) {
-                    Glyph(LucideIcons.Plus, Palette.Accent, size = 16.dp)
-                }
+                Glyph(LucideIcons.Plus, Color.White, size = 18.dp)
                 Spacer(Modifier.width(8.dp))
-                Text("Create", style = ink(17f, FontWeight.Medium, Color.White))
+                Text("Create", style = ink(15.5f, FontWeight.SemiBold, Color.White))
             }
         }
     }
@@ -903,14 +1108,18 @@ private fun isPhoto(p: ProjectSummary) = java.io.File(p.path, io.github.artcraft
 private fun ProjectRow(p: ProjectSummary, ticked: Boolean?, onOpen: () -> Unit, onMenu: () -> Unit) {
     val cover = rememberCover(p)
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 12.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(74.dp).clip(RoundedCornerShape(6.dp)).background(Home.Tile), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.size(72.dp).clip(RoundedCornerShape(10.dp)).background(Home.Tile)
+                .border(0.75.dp, Home.Hairline, RoundedCornerShape(10.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
             if (cover != null) {
                 Image(cover.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             } else {
-                Glyph(LucideIcons.Film, Home.Muted, size = 24.dp)
+                Glyph(LucideIcons.Film, Home.Muted, size = 22.dp)
             }
         }
         Spacer(Modifier.width(12.dp))
@@ -1006,15 +1215,15 @@ private fun BottomBar(tab: Int, latest: ProjectSummary?, onTab: (Int) -> Unit) {
                     verticalArrangement = Arrangement.Center,
                 ) {
                     when {
-                        i == 1 && on -> Glyph(MaterialIcons.FolderFill, Home.Ink, size = 25.dp)
-                        i == 0 && on -> Glyph(MaterialIcons.ContentCut, Home.Ink, size = 24.dp)
+                        i == 1 && on -> Glyph(MaterialIcons.FolderFill, Palette.Accent, size = 24.dp)
+                        i == 0 && on -> Glyph(MaterialIcons.ContentCut, Palette.Accent, size = 23.dp)
                         i == 1 && cover != null -> Image(
                             cover.asImageBitmap(),
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.size(23.dp).clip(RoundedCornerShape(6.dp)),
                         )
-                        else -> Glyph(icon, if (on) Home.Ink else Home.Muted, size = 23.dp)
+                        else -> Glyph(icon, if (on) Palette.Accent else Home.Muted, size = 22.dp)
                     }
                     Spacer(Modifier.height(3.dp))
                     Text(label, style = ink(11f, if (on) FontWeight.SemiBold else FontWeight.Normal, if (on) Home.Ink else Home.Muted))
@@ -1042,7 +1251,7 @@ private fun MeTab(onLicences: () -> Unit, onAbout: () -> Unit, onCleared: (Strin
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
             SettingRow("Clear cache", cache?.let(::size) ?: "") { clearing = true }
             SettingRow("Licences", null, onLicences)
-            SettingRow("About CapCraft", null, onAbout)
+            SettingRow("About Motionx", null, onAbout)
             SettingRow("Version", version, null)
         }
     }
@@ -1096,15 +1305,17 @@ private fun Page(title: String, onBack: () -> Unit, content: @Composable () -> U
 /** Where the app's source lives. */
 private const val SOURCE_URL = "https://github.com/artcraft-android/capcraft-android"
 
-/** What CapCraft is, who made the engine under it, and that it is nobody else's app. */
+/** What Motionx is, who made the engine under it, and that it is nobody else's app. */
 @Composable
 private fun AboutScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val version = remember { appVersion(context) }
-    Page("About CapCraft", onBack) {
+    Page("About Motionx", onBack) {
         Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Spacer(Modifier.height(24.dp))
-            Text("CapCraft", style = ink(26f, FontWeight.Bold))
+            MotionxMark(68.dp)
+            Spacer(Modifier.height(16.dp))
+            Text("Motionx", style = ink(28f, FontWeight.Bold))
             Spacer(Modifier.height(6.dp))
             Text("Version $version", style = ink(13f, color = Home.Muted))
             Spacer(Modifier.height(28.dp))
@@ -1162,7 +1373,7 @@ private fun clearCaches(context: android.content.Context): Long {
 private fun LicencesScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val files = listOf(
-        "NOTICE.md" to "CapCraft",
+        "NOTICE.md" to "Motionx",
         "LICENSE.txt" to "GNU Affero General Public License",
         "THIRD_PARTY_NOTICES.md" to "Engine third-party notices",
         "LICENSE-lucide.txt" to "Lucide icons",
@@ -1228,22 +1439,25 @@ private fun TrashSheet(p: ProjectSummary, onDismiss: () -> Unit, onRestore: () -
     val cover = rememberCover(p)
     Scrim(onDismiss, Alignment.BottomCenter) {
         Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)).background(Home.Sheet)
-                .navigationBarsPadding().padding(bottom = 12.dp),
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
+                .background(Home.Sheet)
+                .border(0.75.dp, Home.Hairline, RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
+                .navigationBarsPadding().padding(bottom = 14.dp),
         ) {
-            Box(Modifier.align(Alignment.CenterHorizontally).padding(vertical = 8.dp).size(36.dp, 4.dp).clip(RoundedCornerShape(2.dp)).background(Home.Grabber))
+            Box(Modifier.align(Alignment.CenterHorizontally).padding(vertical = 10.dp).size(36.dp, 4.dp).clip(RoundedCornerShape(2.dp)).background(Home.Grabber))
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(46.dp).clip(RoundedCornerShape(6.dp)).background(Home.Tile)) {
+                Box(Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(Home.Tile)) {
                     cover?.let { Image(it.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
                 }
                 Spacer(Modifier.width(12.dp))
                 Column {
-                    Text(p.name.ifBlank { "Untitled" }, style = ink(15f, FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(p.name.ifBlank { "Untitled" }, style = ink(15f, FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.height(2.dp))
                     Text(size(p.sizeBytes), style = ink(12f, color = Home.Muted))
                 }
             }
-            Box(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp).height(1.dp).background(Home.Hairline))
+            Box(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp).height(0.75.dp).background(Home.Hairline))
             SheetRow(LucideIcons.RotateCcw, "Restore", onRestore)
             SheetRow(LucideIcons.Trash2, "Delete for good", onDelete)
         }
@@ -1256,22 +1470,25 @@ private fun ProjectSheet(p: ProjectSummary, onDismiss: () -> Unit, onRename: () 
     val cover = rememberCover(p)
     Scrim(onDismiss, Alignment.BottomCenter) {
         Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)).background(Home.Sheet)
-                .navigationBarsPadding().padding(bottom = 12.dp),
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
+                .background(Home.Sheet)
+                .border(0.75.dp, Home.Hairline, RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
+                .navigationBarsPadding().padding(bottom = 14.dp),
         ) {
-            Box(Modifier.align(Alignment.CenterHorizontally).padding(vertical = 8.dp).size(36.dp, 4.dp).clip(RoundedCornerShape(2.dp)).background(Home.Grabber))
+            Box(Modifier.align(Alignment.CenterHorizontally).padding(vertical = 10.dp).size(36.dp, 4.dp).clip(RoundedCornerShape(2.dp)).background(Home.Grabber))
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(46.dp).clip(RoundedCornerShape(6.dp)).background(Home.Tile)) {
+                Box(Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(Home.Tile)) {
                     cover?.let { Image(it.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
                 }
                 Spacer(Modifier.width(12.dp))
                 Column {
-                    Text(p.name.ifBlank { "Untitled" }, style = ink(15f, FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(p.name.ifBlank { "Untitled" }, style = ink(15f, FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.height(2.dp))
                     Text("${size(p.sizeBytes)} · Updated ${ago(p.modifiedMs)}", style = ink(12f, color = Home.Muted))
                 }
             }
-            Box(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp).height(1.dp).background(Home.Hairline))
+            Box(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp).height(0.75.dp).background(Home.Hairline))
             SheetRow(LucideIcons.Pencil, "Rename", onRename)
             SheetRow(LucideIcons.Copy, "Duplicate", onDuplicate)
             SheetRow(LucideIcons.Trash2, "Delete", onDelete)
@@ -1282,9 +1499,9 @@ private fun ProjectSheet(p: ProjectSummary, onDismiss: () -> Unit, onRename: () 
 @Composable
 private fun SheetRow(icon: ImageVector, label: String, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().height(54.dp).clickable(onClick = onClick).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Glyph(icon, Home.Ink, size = 22.dp)
+        Glyph(icon, Home.Ink, size = 20.dp)
         Spacer(Modifier.width(14.dp))
-        Text(label, style = ink(16f))
+        Text(label, style = ink(15.5f, FontWeight.Medium))
     }
 }
 
@@ -1296,17 +1513,21 @@ private fun RenameSheet(current: String, onDismiss: () -> Unit, onDone: (String)
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     Scrim(onDismiss, Alignment.BottomCenter) {
         Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)).background(Home.Sheet)
-                .navigationBarsPadding().imePadding().padding(horizontal = 16.dp).padding(bottom = 12.dp),
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
+                .background(Home.Sheet)
+                .border(0.75.dp, Home.Hairline, RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
+                .navigationBarsPadding().imePadding().padding(horizontal = 16.dp).padding(bottom = 14.dp),
         ) {
-            Box(Modifier.fillMaxWidth().height(50.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth().height(52.dp), contentAlignment = Alignment.Center) {
                 Text("Rename", style = ink(16f, FontWeight.Bold))
                 Box(Modifier.align(Alignment.CenterEnd).size(40.dp).clickable(onClick = onDismiss), contentAlignment = Alignment.CenterEnd) {
                     Glyph(LucideIcons.X, Home.Ink, size = 22.dp, description = "Close")
                 }
             }
             Row(
-                Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(6.dp)).background(Home.Field).padding(start = 14.dp, end = 6.dp),
+                Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(10.dp)).background(Home.Field)
+                    .border(0.75.dp, Home.Hairline, RoundedCornerShape(10.dp)).padding(start = 14.dp, end = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 BasicTextField(
@@ -1328,11 +1549,11 @@ private fun RenameSheet(current: String, onDismiss: () -> Unit, onDone: (String)
             Spacer(Modifier.height(18.dp))
             val ok = text.text.isNotBlank()
             Box(
-                Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(6.dp))
+                Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(12.dp))
                     .background(if (ok) Palette.Accent else Palette.Accent.copy(alpha = 0.4f))
                     .clickable(enabled = ok) { onDone(text.text.trim()) },
                 contentAlignment = Alignment.Center,
-            ) { Text("Confirm", style = ink(15f, FontWeight.Medium, Color.White)) }
+            ) { Text("Confirm", style = ink(15f, FontWeight.SemiBold, Color.White)) }
         }
     }
 }
@@ -1342,20 +1563,24 @@ private fun RenameSheet(current: String, onDismiss: () -> Unit, onDone: (String)
 private fun HomeConfirm(text: String, confirm: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
     Scrim(onDismiss, Alignment.Center) {
         Column(
-            Modifier.padding(horizontal = 40.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Home.Sheet).padding(20.dp),
+            Modifier.padding(horizontal = 36.dp).fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(Home.Sheet)
+                .border(0.75.dp, Home.Hairline, RoundedCornerShape(18.dp))
+                .padding(22.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(text, style = ink(16f).copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center))
-            Spacer(Modifier.height(20.dp))
+            Text(text, style = ink(15.5f).copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center))
+            Spacer(Modifier.height(22.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(
-                    Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(6.dp)).background(Home.Field).clickable(onClick = onDismiss),
+                    Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(10.dp)).background(Home.Field).clickable(onClick = onDismiss),
                     contentAlignment = Alignment.Center,
                 ) { Text("Cancel", style = ink(15f, FontWeight.Medium)) }
                 Box(
-                    Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(6.dp)).background(Palette.Accent).clickable(onClick = onConfirm),
+                    Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(10.dp)).background(Palette.Accent).clickable(onClick = onConfirm),
                     contentAlignment = Alignment.Center,
-                ) { Text(confirm, style = ink(15f, FontWeight.Medium, Color.White)) }
+                ) { Text(confirm, style = ink(15f, FontWeight.SemiBold, Color.White)) }
             }
         }
     }

@@ -162,7 +162,7 @@ fun Dock(vm: EditorViewModel) {
     val showBack = choosing || selected != null || level is DockLevel.Group
     val raised = choosing || selected != null || level is DockLevel.Group
     Column(Modifier.fillMaxWidth().background(if (raised) Palette.DockSelected else Palette.Timeline)) {
-        if (!raised) Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.DockSelected))
+        Box(Modifier.fillMaxWidth().height(0.75.dp).background(Palette.Divider))
         Row(
             Modifier.fillMaxWidth().height(EditorMetrics.DockHeight - if (raised) 0.dp else 1.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -171,8 +171,8 @@ fun Dock(vm: EditorViewModel) {
                 Box(
                     Modifier
                         .padding(start = 10.dp, end = 2.dp)
-                        .size(32.dp, 58.dp)
-                        .clip(RoundedCornerShape(5.dp))
+                        .size(34.dp, 54.dp)
+                        .clip(RoundedCornerShape(8.dp))
                         .background(Palette.DockBack)
                         .clickable {
                             when {

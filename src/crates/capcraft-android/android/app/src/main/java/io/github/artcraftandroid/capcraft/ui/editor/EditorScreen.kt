@@ -219,8 +219,8 @@ private fun TopBar(vm: EditorViewModel, onClose: () -> Unit, onExport: () -> Uni
         val short = t?.let { min(it.width.toInt(), it.height.toInt()) } ?: 1080
         Row(
             Modifier
-                .height(32.dp)
-                .clip(RoundedCornerShape(6.dp))
+                .height(34.dp)
+                .clip(RoundedCornerShape(8.dp))
                 .background(Palette.Chip)
                 .clickable { vm.panel = null; vm.exportSheet = true }
                 .padding(start = 12.dp, end = 8.dp),
@@ -228,23 +228,23 @@ private fun TopBar(vm: EditorViewModel, onClose: () -> Unit, onExport: () -> Uni
         ) {
             Text(
                 if (vm.exportGif) "GIF" else resolutionLabel(vm.exportResolution ?: short),
-                style = Type.BodyStrong.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
+                style = Type.BodyStrong.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
             )
             Glyph(MaterialIcons.ArrowDropDown, Palette.Text, size = 20.dp)
         }
         Spacer(Modifier.width(9.dp))
         Box(
             Modifier
-                .height(32.dp)
-                .width(65.dp)
-                .clip(RoundedCornerShape(6.dp))
+                .height(34.dp)
+                .width(70.dp)
+                .clip(RoundedCornerShape(8.dp))
                 .background(Palette.Accent)
                 .clickable(onClick = onExport),
             contentAlignment = Alignment.Center,
         ) {
-            Text("Export", style = Type.BodyStrong.copy(color = Palette.OnAccent, fontSize = 15.sp, fontWeight = FontWeight.Medium))
+            Text("Export", style = Type.BodyStrong.copy(color = Palette.OnAccent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold))
         }
-        Spacer(Modifier.width(16.dp))
+        Spacer(Modifier.width(14.dp))
     }
 }
 
@@ -448,8 +448,11 @@ private fun PlayBar(vm: EditorViewModel) {
                 Glyph(LucideIcons.Expand, Palette.DockText, size = 24.dp, description = "Full screen")
             }
         }
-        Box(Modifier.size(44.dp).clickable { vm.togglePlay() }, contentAlignment = Alignment.Center) {
-            Glyph(if (vm.playing) LucideIcons.Pause else LucideIcons.Play, Palette.DockText, size = 28.dp, description = if (vm.playing) "Pause" else "Play")
+        Box(
+            Modifier.size(38.dp).clip(RoundedCornerShape(19.dp)).background(Palette.Card).clickable { vm.togglePlay() },
+            contentAlignment = Alignment.Center,
+        ) {
+            Glyph(if (vm.playing) LucideIcons.Pause else LucideIcons.Play, Palette.Text, size = 20.dp, description = if (vm.playing) "Pause" else "Play")
         }
         Row(Modifier.weight(1f), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
             val canUndo = t?.canUndo == true

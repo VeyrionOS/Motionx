@@ -1,15 +1,79 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- CapCraft's icon: a camera (after Google's Material icons, Apache-2.0), its body hollow. -->
+<!-- Motionx app icon foreground: sculpted geometric M monogram with coral-vermilion motion play wedge. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:fillType="evenOdd"
-        android:pathData="M37,37.25 H63 A4,4 0 0,1 67,41.25 V66.75 A4,4 0 0,1 63,70.75 H37 A4,4 0 0,1 33,66.75 V41.25 A4,4 0 0,1 37,37.25 Z M38.5,41.75 H61.5 A1,1 0 0,1 62.5,42.75 V65.25 A1,1 0 0,1 61.5,66.25 H38.5 A1,1 0 0,1 37.5,65.25 V42.75 A1,1 0 0,1 38.5,41.75 Z" />
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M66.5,50.25 L75,42.25 L75,65.75 L66.5,57.75 Z" />
+    <!-- Left vertical leg -->
+    <path android:pathData="M31,37 L38,44 L38,67 L31,73 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="31"
+                android:startY="37"
+                android:endX="38"
+                android:endY="73">
+                <item android:color="#FFECEFF5" android:offset="0" />
+                <item android:color="#FF9CA5B8" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Left upper ribbon -->
+    <path android:pathData="M31.5,35 L40.5,35 L49,45.5 L49,53.5 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="31"
+                android:startY="35"
+                android:endX="49"
+                android:endY="53">
+                <item android:color="#FFFFFFFF" android:offset="0" />
+                <item android:color="#FFB8C1D1" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Right upper ribbon -->
+    <path android:pathData="M76.5,35 L67.5,35 L58,47 L63.5,52.5 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="76"
+                android:startY="35"
+                android:endX="58"
+                android:endY="52">
+                <item android:color="#FFFFFFFF" android:offset="0" />
+                <item android:color="#FFB8C1D1" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Right vertical leg -->
+    <path android:pathData="M77,37 L70,44 L70,67 L77,73 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="77"
+                android:startY="37"
+                android:endX="70"
+                android:endY="73">
+                <item android:color="#FFECEFF5" android:offset="0" />
+                <item android:color="#FF9CA5B8" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Center kinetic play wedge -->
+    <path android:pathData="M48,43.5 L67.5,54 L48,64.5 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="48"
+                android:startY="43.5"
+                android:endX="67.5"
+                android:endY="64.5">
+                <item android:color="#FFFF7452" android:offset="0" />
+                <item android:color="#FFFF432A" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
 </vector>

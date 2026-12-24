@@ -92,7 +92,7 @@ fun ExportSheet(vm: EditorViewModel, onExport: () -> Unit) {
                     }
                 }
                 Row(
-                    Modifier.height(32.dp).clip(RoundedCornerShape(6.dp)).background(Palette.Chip)
+                    Modifier.height(34.dp).clip(RoundedCornerShape(8.dp)).background(Palette.Chip)
                         .clickable { vm.exportSheet = false }.padding(start = 12.dp, end = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -100,18 +100,18 @@ fun ExportSheet(vm: EditorViewModel, onExport: () -> Unit) {
                         vm.exportGif -> "GIF"
                         else -> resolutionLabel(exportResolutionOf(vm))
                     }
-                    Text(label, style = Type.BodyStrong.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold))
+                    Text(label, style = Type.BodyStrong.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold))
                     Glyph(MaterialIcons.ArrowDropUp, Palette.Text, size = 20.dp)
                 }
                 Spacer(Modifier.width(9.dp))
                 Box(
-                    Modifier.height(32.dp).width(65.dp).clip(RoundedCornerShape(6.dp)).background(Palette.Accent)
+                    Modifier.height(34.dp).width(70.dp).clip(RoundedCornerShape(8.dp)).background(Palette.Accent)
                         .clickable { vm.exportSheet = false; onExport() },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("Export", style = Type.BodyStrong.copy(color = Palette.OnAccent, fontSize = 15.sp, fontWeight = FontWeight.Medium))
+                    Text("Export", style = Type.BodyStrong.copy(color = Palette.OnAccent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold))
                 }
-                Spacer(Modifier.width(16.dp))
+                Spacer(Modifier.width(14.dp))
             }
             if (vm.exportGif) {
                 val size = GIF_SIZES.indexOf(vm.gifSize).coerceAtLeast(0)
@@ -178,7 +178,7 @@ private val RESOLUTION_HINTS = listOf(
 
 @Composable
 private fun Divider() {
-    Box(Modifier.padding(horizontal = 16.dp, vertical = 14.dp).fillMaxWidth().height(1.dp).background(Color(0xFF2E2E2E)))
+    Box(Modifier.padding(horizontal = 16.dp, vertical = 14.dp).fillMaxWidth().height(0.75.dp).background(Palette.Divider))
 }
 
 /** Where [mbps] sits on the bitrate slider: between its stops, on a log scale. */

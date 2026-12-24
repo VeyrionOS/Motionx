@@ -52,7 +52,7 @@ fun ActionSheet(
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color(0x99000000))
+            .background(Color(0xB3000000))
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss),
         contentAlignment = Alignment.BottomCenter,
     ) {
@@ -64,11 +64,21 @@ fun ActionSheet(
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
+                    .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
                     .background(Palette.Panel)
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
                     .navigationBarsPadding(),
             ) {
+                Box(
+                    Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .padding(top = 10.dp, bottom = 4.dp)
+                        .padding(horizontal = 16.dp)
+                        .height(4.dp)
+                        .widthIn(min = 36.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(Palette.DockBack),
+                )
                 if (title != null || body != null) {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp)) {
                         title?.let { Text(it, style = Type.BodyStrong, maxLines = 1) }
@@ -118,10 +128,10 @@ fun ConfirmDialog(
         Column(
             Modifier
                 .widthIn(max = 320.dp)
-                .clip(RoundedCornerShape(14.dp))
+                .clip(RoundedCornerShape(18.dp))
                 .background(Palette.Panel),
         ) {
-            Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 18.dp)) {
+            Column(Modifier.padding(start = 22.dp, end = 22.dp, top = 24.dp, bottom = 20.dp)) {
                 Text(text, style = Type.BodyStrong.copy(textAlign = TextAlign.Center), modifier = Modifier.fillMaxWidth())
                 content?.let {
                     Spacer(Modifier.height(16.dp))
@@ -129,7 +139,7 @@ fun ConfirmDialog(
                 }
             }
             Divider()
-            Row(Modifier.fillMaxWidth().height(48.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+            Row(Modifier.fillMaxWidth().height(50.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
                 Box(Modifier.weight(1f).fillMaxSize().clickable(onClick = onDismiss), contentAlignment = Alignment.Center) {
                     Text("Cancel", style = Type.Body.copy(color = Palette.TextSecondary))
                 }
@@ -153,9 +163,9 @@ fun Toast(message: String?, bottom: androidx.compose.ui.unit.Dp = 120.dp, onGone
         AnimatedVisibility(visible = true, enter = fadeIn(), exit = fadeOut()) {
             Box(
                 Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xE6333333))
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Palette.CardPressed.copy(alpha = 0.96f))
+                    .padding(horizontal = 18.dp, vertical = 11.dp),
             ) { Text(message, style = Type.Body) }
         }
     }

@@ -182,7 +182,7 @@ fun PanelFrame(
             }
             Box(Modifier.then(if (header != null) Modifier.padding(end = 12.dp) else Modifier.weight(1f)), contentAlignment = Alignment.CenterEnd) {
                 Box(Modifier.size(44.dp).clickable(onClick = onDone), contentAlignment = Alignment.Center) {
-                    Glyph(LucideIcons.Check, Palette.DockText, size = 26.dp, description = "Done")
+                    Glyph(LucideIcons.Check, Palette.Accent, size = 24.dp, description = "Done")
                 }
             }
         }
@@ -190,20 +190,20 @@ fun PanelFrame(
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
-            .background(Palette.DockSelected)
+            .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
+            .background(Palette.Panel)
+            .border(0.75.dp, Palette.Divider, RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
             .navigationBarsPadding()
             .imePadding(),
     ) {
         if (titleOnTop) {
             bar()
-            Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.Timeline))
+            Box(Modifier.fillMaxWidth().height(0.75.dp).background(Palette.Divider))
             Column(Modifier.fillMaxWidth().height(full - 51.dp)) { content() }
         } else {
-            // a hairline sets the title bar apart from what it closes
             Column(Modifier.fillMaxWidth().height(full - 50.5.dp)) { content() }
-            Box(Modifier.fillMaxWidth().height(0.5.dp).background(Color(0xFF3C3C3C)))
+            Box(Modifier.fillMaxWidth().height(0.75.dp).background(Palette.Divider))
             bar()
         }
     }

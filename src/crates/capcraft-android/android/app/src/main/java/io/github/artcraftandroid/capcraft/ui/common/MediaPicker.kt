@@ -308,11 +308,11 @@ private fun MediaPickerPage(req: MediaRequest, onClose: () -> Unit, onDone: (Lis
         }
         if (partial) {
             Row(
-                Modifier.fillMaxWidth().background(Color(0xFF1C1C1C)).padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                Modifier.fillMaxWidth().background(Palette.Timeline).padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    "CapCraft can see only the photos and videos you chose",
+                    "Motionx can see only the photos and videos you chose",
                     style = Type.Small.copy(color = Palette.TextSecondary),
                     modifier = Modifier.weight(1f),
                 )

@@ -8,61 +8,63 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-/** CapCraft's palette: a black editor with one cyan accent. */
+/** Motionx's visual identity: deep cinema obsidian surfaces with a kinetic coral-vermilion accent. */
 object Palette {
-    val Black = Color(0xFF000000)
+    val Black = Color(0xFF08090C)
     /** The editor's chrome: top bar, timeline and dock. */
-    val Chrome = Color(0xFF0D0D0D)
+    val Chrome = Color(0xFF0D0F14)
     /** Panels and sheets over the editor. */
-    val Panel = Color(0xFF1A1A1A)
+    val Panel = Color(0xFF14171F)
     /** Cards and raised rows. */
-    val Card = Color(0xFF242424)
-    val CardPressed = Color(0xFF2E2E2E)
-    val Divider = Color(0xFF2A2A2A)
-    val Accent = Color(0xFF00CAE0)
-    /** Words on the accent: the Export button's dark ink. */
-    val OnAccent = Color(0xFF1E2129)
+    val Card = Color(0xFF1B1F29)
+    val CardPressed = Color(0xFF242A37)
+    val Divider = Color(0xFF232834)
+    /** Motionx signature accent: kinetic coral-vermilion. */
+    val Accent = Color(0xFFFF5436)
+    val AccentSoft = Color(0x26FF5436)
+    /** Crisp ink on the coral accent. */
+    val OnAccent = Color(0xFFFFFFFF)
     /** The editor's top part: top bar, preview surround and play bar. */
-    val EditorTop = Color(0xFF141414)
+    val EditorTop = Color(0xFF0C0E12)
     /** The timeline and the bottom bar under it. */
-    val Timeline = Color(0xFF1C1C1C)
+    val Timeline = Color(0xFF12151C)
     /** The bottom bar while a clip is selected, and the panels. */
-    val DockSelected = Color(0xFF262626)
+    val DockSelected = Color(0xFF191D26)
     /** The back button of a bottom bar level. */
-    val DockBack = Color(0xFF3C3C3C)
+    val DockBack = Color(0xFF272D3B)
     /** Labels and icons in the bottom bar. */
-    val DockText = Color(0xFFD4D4D4)
+    val DockText = Color(0xFFD8DCE6)
     /** The resolution chip in the top bar. */
-    val Chip = Color(0xFF292A2C)
+    val Chip = Color(0xFF1F2430)
     /** The "add audio" / "add text" rows and their tiles. */
-    val HintRow = Color(0xFF262626)
-    val HintIcon = Color(0xFF6B6B70)
-    val Text = Color(0xFFFFFFFF)
-    val TextSecondary = Color(0xFFA3A3A3)
-    val TextTertiary = Color(0xFF6B6B6B)
-    val Disabled = Color(0xFF4D4D4D)
-    /** Timeline clip colours by row. */
-    val TextClip = Color(0xFFE67300)
-    /** Captions, a lighter amber than titles. */
-    val CaptionClip = Color(0xFFDA9208)
-    val EffectClip = Color(0xFF7E61EE)
-    val FilterClip = Color(0xFFE36BBF)
-    val StickerClip = Color(0xFFDCB108)
-    val AudioClip = Color(0xFF2A5256)
+    val HintRow = Color(0xFF1A1E27)
+    val HintIcon = Color(0xFF687082)
+    val Text = Color(0xFFF4F6FA)
+    val TextSecondary = Color(0xFF949CAE)
+    val TextTertiary = Color(0xFF5F6677)
+    val Disabled = Color(0xFF424857)
+    /** Timeline clip colours by row — refined studio hues. */
+    val TextClip = Color(0xFFE87A3E)
+    /** Captions, a warm amber distinct from titles. */
+    val CaptionClip = Color(0xFFDFA028)
+    val EffectClip = Color(0xFF7B6AF0)
+    val FilterClip = Color(0xFFD964A8)
+    val StickerClip = Color(0xFFD8B731)
+    val AudioClip = Color(0xFF1D464D)
     /** Beat marks on sound clips. */
-    val Beat = Color(0xFFFFD60A)
-    val AudioWave = Color(0xFF00B2C2)
-    val OverlayClip = Color(0xFF2B2B2B)
-    val Danger = Color(0xFFFF4D4F)
+    val Beat = Color(0xFFFFCE3A)
+    val AudioWave = Color(0xFF39C0C8)
+    val OverlayClip = Color(0xFF252A36)
+    val Danger = Color(0xFFFF4D5A)
 }
 
 object Type {
-    val Title = TextStyle(color = Palette.Text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-    val Body = TextStyle(color = Palette.Text, fontSize = 14.sp)
-    val BodyStrong = TextStyle(color = Palette.Text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+    val Title = TextStyle(color = Palette.Text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.2).sp)
+    val Body = TextStyle(color = Palette.Text, fontSize = 14.sp, letterSpacing = 0.sp)
+    val BodyStrong = TextStyle(color = Palette.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.1).sp)
     val Small = TextStyle(color = Palette.TextSecondary, fontSize = 12.sp)
-    val Tiny = TextStyle(color = Palette.TextSecondary, fontSize = 10.sp)
-    val DockLabel = TextStyle(color = Palette.Text, fontSize = 10.sp)
+    val Tiny = TextStyle(color = Palette.TextSecondary, fontSize = 10.sp, letterSpacing = 0.1.sp)
+    val DockLabel = TextStyle(color = Palette.DockText, fontSize = 10.5.sp, fontWeight = FontWeight.Medium)
 }
 
 @Composable
@@ -73,8 +75,11 @@ fun CapCraftTheme(content: @Composable () -> Unit) {
             onPrimary = Palette.OnAccent,
             background = Palette.Black,
             surface = Palette.Panel,
+            surfaceVariant = Palette.Card,
+            outline = Palette.Divider,
             onSurface = Palette.Text,
             onBackground = Palette.Text,
+            error = Palette.Danger,
         ),
         content = content,
     )
