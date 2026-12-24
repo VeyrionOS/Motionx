@@ -135,7 +135,7 @@ private val DarkHome = HomeColors(
     Rim = Palette.Rim,
     Sheet = Palette.Panel,
     Field = Palette.Card,
-    Chip = Palette.Elevated,
+    Chip = Palette.CardPressed,
 )
 
 private val LightHome = HomeColors(

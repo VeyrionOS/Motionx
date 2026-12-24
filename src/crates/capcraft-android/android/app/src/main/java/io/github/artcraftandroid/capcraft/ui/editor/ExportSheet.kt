@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -139,7 +140,7 @@ fun ExportSheet(vm: EditorViewModel, onExport: () -> Unit) {
                         ) {
                             Text(
                                 label,
-                                style = Type.Badge.copy(color = if (active) Palette.Text else Palette.TextMuted, fontSize = 10.sp),
+                                style = Type.Badge.copy(color = if (active) Palette.Text else Palette.TextTertiary, fontSize = 10.sp),
                             )
                         }
                     }
@@ -239,7 +240,7 @@ fun ExportSheet(vm: EditorViewModel, onExport: () -> Unit) {
                         ) {
                             Text(
                                 name.uppercase(),
-                                style = Type.Badge.copy(color = if (active) Palette.Text else Palette.TextMuted, fontSize = 9.5.sp),
+                                style = Type.Badge.copy(color = if (active) Palette.Text else Palette.TextTertiary, fontSize = 9.5.sp),
                             )
                         }
                     }
@@ -279,7 +280,7 @@ private fun SummaryStrip(label: String, value: String) {
             .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, style = Type.Badge.copy(color = Palette.TextMuted, fontSize = 9.sp))
+        Text(label, style = Type.Badge.copy(color = Palette.TextTertiary, fontSize = 9.sp))
         Spacer(Modifier.weight(1f))
         Text(value, style = Type.Timecode.copy(color = Palette.Text, fontSize = 11.sp))
     }
@@ -347,7 +348,7 @@ private fun SettingSlider(
             labels.forEachIndexed { i, l ->
                 Text(
                     l,
-                    style = Type.Timecode.copy(fontSize = 10.sp, color = Palette.TextMuted),
+                    style = Type.Timecode.copy(fontSize = 10.sp, color = Palette.TextTertiary),
                     textAlign = when (i) {
                         0 -> TextAlign.Start
                         labels.size - 1 -> TextAlign.End

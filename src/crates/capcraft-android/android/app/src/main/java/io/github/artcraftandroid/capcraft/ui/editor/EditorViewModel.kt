@@ -28,6 +28,7 @@ import io.github.artcraftandroid.capcraft.engine.Threads
 import io.github.artcraftandroid.capcraft.engine.toBitmap
 import io.github.artcraftandroid.capcraft.engine.userMessage
 import io.github.artcraftandroid.capcraft.ui.editor.panels.autoAdjustments
+import io.github.artcraftandroid.capcraft.ui.editor.panels.collage
 import io.github.artcraftandroid.capcraft.ui.editor.panels.layCollage
 import java.io.File
 import kotlin.math.max

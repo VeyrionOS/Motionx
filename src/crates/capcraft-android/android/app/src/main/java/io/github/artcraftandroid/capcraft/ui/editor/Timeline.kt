@@ -95,13 +95,13 @@ object Track {
 
 /** Cached text styles to prevent per-frame allocations inside Canvas draw blocks. */
 private class TimelineStyles {
-    val ruler = TextStyle(color = Palette.TextMuted, fontSize = 10.sp, fontFamily = FontFamily.Monospace, fontFeatureSettings = "tnum")
+    val ruler = TextStyle(color = Palette.TextTertiary, fontSize = 10.sp, fontFamily = FontFamily.Monospace, fontFeatureSettings = "tnum")
     val headerBadge = TextStyle(color = Palette.Text, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.4.sp)
     val clipLabel = TextStyle(color = Palette.Text, fontSize = 11.sp, fontWeight = FontWeight.Medium)
     val chipLabel = TextStyle(color = Palette.Text, fontSize = 10.sp, fontWeight = FontWeight.Medium)
     val speedBadge = TextStyle(color = Palette.Text, fontSize = 9.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
     val durationBadge = TextStyle(color = Palette.Text, fontSize = 9.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold)
-    val hintText = TextStyle(color = Palette.TextMuted, fontSize = 11.sp)
+    val hintText = TextStyle(color = Palette.TextTertiary, fontSize = 11.sp)
     val coverLabel = TextStyle(color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, shadow = Shadow(Color(0xCC000000), blurRadius = 4f))
 }
 
@@ -681,7 +681,7 @@ fun Timeline(vm: EditorViewModel, modifier: Modifier) {
                     drawRoundRect(Palette.HintRow, r.topLeft, Size(r.width - 8 * dp, r.height), CornerRadius(3 * dp))
                     val s = 13 * dp
                     translate(r.left + 8 * dp, r.top + (r.height - s) / 2) {
-                        with(hintPlus) { draw(Size(s, s), colorFilter = ColorFilter.tint(Palette.TextMuted)) }
+                        with(hintPlus) { draw(Size(s, s), colorFilter = ColorFilter.tint(Palette.TextTertiary)) }
                     }
                     val label = measurer.measure(text, styles.hintText)
                     drawText(label, topLeft = Offset(r.left + 8 * dp + s + 6 * dp, r.top + (r.height - label.size.height) / 2))

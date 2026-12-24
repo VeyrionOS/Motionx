@@ -299,7 +299,7 @@ private fun CategoryRail(activeId: String, onSelect: (String) -> Unit) {
                 Text(
                     text = cat.label.uppercase(),
                     style = Type.Badge.copy(
-                        color = if (active) Palette.Text else Palette.TextMuted,
+                        color = if (active) Palette.Text else Palette.TextTertiary,
                         fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                         letterSpacing = 0.6.sp,
                     ),
@@ -873,7 +873,7 @@ fun ToolSearch(vm: EditorViewModel, onClose: () -> Unit) {
                             Box(Modifier.size(3.dp, 14.dp).background(Palette.Accent))
                             Spacer(Modifier.width(10.dp))
                             Text(line, style = Type.Body.copy(color = Palette.Text, fontSize = 13.sp), modifier = Modifier.weight(1f))
-                            Glyph(LucideIcons.ChevronRight, Palette.TextMuted, size = 14.dp)
+                            Glyph(LucideIcons.ChevronRight, Palette.TextTertiary, size = 14.dp)
                         }
                     }
                     Spacer(Modifier.height(14.dp))
@@ -901,7 +901,7 @@ fun ToolSearch(vm: EditorViewModel, onClose: () -> Unit) {
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Box(
-                                Modifier.size(38.dp).clip(RoundedCornerShape(4.dp)).background(Palette.Elevated),
+                                Modifier.size(38.dp).clip(RoundedCornerShape(4.dp)).background(Palette.CardPressed),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Glyph(LucideIcons.Music, Palette.SignalCyan, size = 18.dp)
@@ -910,7 +910,7 @@ fun ToolSearch(vm: EditorViewModel, onClose: () -> Unit) {
                             Column(Modifier.weight(1f)) {
                                 Text(name, style = Type.Body.copy(color = Palette.Text, fontSize = 13.sp))
                                 val seconds = io.github.artcraftandroid.capcraft.ui.editor.panels.soundFxSeconds(name) ?: 0.0
-                                Text("00:%02d".format(kotlin.math.ceil(seconds).toInt()), style = Type.Timecode.copy(fontSize = 10.sp, color = Palette.TextMuted))
+                                Text("00:%02d".format(kotlin.math.ceil(seconds).toInt()), style = Type.Timecode.copy(fontSize = 10.sp, color = Palette.TextTertiary))
                             }
                             Box(
                                 Modifier

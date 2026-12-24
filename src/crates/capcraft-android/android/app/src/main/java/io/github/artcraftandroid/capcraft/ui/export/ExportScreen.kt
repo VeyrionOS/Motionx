@@ -363,11 +363,11 @@ fun ExportScreen(vm: EditorViewModel, onClose: () -> Unit, onHome: () -> Unit) {
                     // Console telemetry strip: elapsed / ETA + crisp progress rail
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Column {
-                            Text("ELAPSED", style = Type.Badge.copy(color = Palette.TextMuted, fontSize = 9.sp))
+                            Text("ELAPSED", style = Type.Badge.copy(color = Palette.TextTertiary, fontSize = 9.sp))
                             Text(formatSec(elapsedSec), style = Type.Timecode.copy(color = Palette.Text, fontSize = 14.sp))
                         }
                         Column(horizontalAlignment = Alignment.End) {
-                            Text("ETA", style = Type.Badge.copy(color = Palette.TextMuted, fontSize = 9.sp))
+                            Text("ETA", style = Type.Badge.copy(color = Palette.TextTertiary, fontSize = 9.sp))
                             Text(etaSec?.let { formatSec(it.toLong()) } ?: "Calculating…", style = Type.Timecode.copy(color = Palette.Text, fontSize = 14.sp))
                         }
                     }
@@ -378,7 +378,7 @@ fun ExportScreen(vm: EditorViewModel, onClose: () -> Unit, onHome: () -> Unit) {
                     Spacer(Modifier.height(14.dp))
                     Text(
                         "Rendering offline on device — you can switch apps safely.",
-                        style = Type.Small.copy(color = Palette.TextMuted, textAlign = TextAlign.Center),
+                        style = Type.Small.copy(color = Palette.TextTertiary, textAlign = TextAlign.Center),
                     )
                     Spacer(Modifier.height(24.dp))
                     Box(
