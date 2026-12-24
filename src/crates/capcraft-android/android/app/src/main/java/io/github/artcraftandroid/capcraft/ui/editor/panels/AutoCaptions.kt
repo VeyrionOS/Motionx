@@ -43,7 +43,6 @@ import io.github.artcraftandroid.capcraft.core.SpeechModel
 import io.github.artcraftandroid.capcraft.core.TimelineView
 import io.github.artcraftandroid.capcraft.core.captionModels
 import io.github.artcraftandroid.capcraft.core.cancelSpeech
-import io.github.artcraftandroid.capcraft.core.downloadSpeechModel
 import io.github.artcraftandroid.capcraft.engine.Threads
 import io.github.artcraftandroid.capcraft.engine.userMessage
 import io.github.artcraftandroid.capcraft.ui.Glyph
@@ -186,8 +185,8 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
             override fun onProgress(fraction: Float, stage: String) {
                 scope.launch(Dispatchers.Main) {
                     val label = when (stage) {
-                        "download" -> "Downloading"
-                        "unpack" -> "Unpacking"
+                        "download" -> "Checking local model"
+                        "unpack" -> "Preparing local model"
                         "read" -> "Reading the sound"
                         "load" -> "Loading"
                         // lyrics: the voice parted from the music before it is heard
@@ -225,8 +224,7 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
     fun generate() {
         val m = models.getOrNull(model) ?: return
         if (!m.downloaded) {
-            job = "Downloading" to 0f
-            runCatching { downloadSpeechModel(m.id, m.family, listener) }.onFailure { job = null; vm.message = it.userMessage }
+            vm.message = "Motionx runs offline. Local speech model not found on this device."
             return
         }
         val s = vm.session ?: return
@@ -282,7 +280,7 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
                         ) {
                             Text(languageOf(option), style = Type.Body.copy(color = if (i == model) Palette.Accent else Palette.Text), modifier = Modifier.weight(1f))
                             Text(
-                                mb(option.sizeBytes) + if (option.downloaded) "" else "  ↓",
+                                mb(option.sizeBytes) + if (option.downloaded) "" else " · offline",
                                 style = Type.Small.copy(color = Palette.TextSecondary),
                             )
                         }
@@ -332,7 +330,7 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
                 Text(
                     when {
                         running != null -> "${running.first} ${(running.second * 100).toInt()}%"
-                        m != null && !m.downloaded -> "Download and generate (${mb(m.sizeBytes)})"
+                        m != null && !m.downloaded -> "Local model required (${mb(m.sizeBytes)})"
                         else -> "Generate"
                     },
                     style = Type.BodyStrong.copy(fontSize = 16.sp, color = if (running == null) Palette.OnAccent else Palette.Text),
@@ -340,7 +338,7 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
             }
             Spacer(Modifier.height(8.dp))
             Text(
-                if (running != null) "Tap the cross to stop" else "Made on this phone; nothing is uploaded.",
+                if (running != null) "Tap the cross to stop" else "Runs 100% offline on this device.",
                 style = Type.Tiny.copy(color = Palette.TextSecondary),
                 modifier = Modifier.align(Alignment.CenterHorizontally),
             )

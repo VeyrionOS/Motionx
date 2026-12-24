@@ -39,7 +39,6 @@ import io.github.artcraftandroid.capcraft.core.TranscriptLine
 import io.github.artcraftandroid.capcraft.core.TranscriptListener
 import io.github.artcraftandroid.capcraft.core.cancelSpeech
 import io.github.artcraftandroid.capcraft.core.captionModels
-import io.github.artcraftandroid.capcraft.core.downloadSpeechModel
 import io.github.artcraftandroid.capcraft.engine.Threads
 import io.github.artcraftandroid.capcraft.engine.clock
 import io.github.artcraftandroid.capcraft.engine.userMessage
@@ -76,8 +75,8 @@ fun TranscriptPanel(vm: EditorViewModel) {
     DisposableEffect(Unit) { onDispose { if (job != null) runCatching { cancelSpeech() } } }
 
     fun stageName(stage: String) = when (stage) {
-        "download" -> "Downloading"
-        "unpack" -> "Unpacking"
+        "download" -> "Checking local model"
+        "unpack" -> "Preparing local model"
         "read" -> "Reading the sound"
         "load" -> "Loading"
         else -> "Listening"
@@ -131,8 +130,7 @@ fun TranscriptPanel(vm: EditorViewModel) {
     fun transcribe() {
         val m = model ?: return
         if (!m.downloaded) {
-            job = "Downloading" to 0f
-            runCatching { downloadSpeechModel(m.id, m.family, download) }.onFailure { job = null; vm.message = it.userMessage }
+            vm.message = "Motionx runs offline. Local speech model not found on this device."
             return
         }
         val s = vm.session ?: return
@@ -215,12 +213,12 @@ fun TranscriptPanel(vm: EditorViewModel) {
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        if (m != null && !m.downloaded) "Download and transcribe (%.0f MB)".format(m.sizeBytes.toLong() / 1_048_576.0) else "Transcribe",
+                        if (m != null && !m.downloaded) "Local model required (%.0f MB)".format(m.sizeBytes.toLong() / 1_048_576.0) else "Transcribe",
                         style = Type.BodyStrong.copy(fontSize = 16.sp, color = Palette.OnAccent),
                     )
                 }
                 Spacer(Modifier.height(8.dp))
-                Text("Made on this phone; nothing is uploaded.", style = Type.Tiny.copy(color = Palette.TextSecondary))
+                Text("Runs 100% offline on this device.", style = Type.Tiny.copy(color = Palette.TextSecondary))
             }
             lines.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text("No speech was found", style = Type.Body.copy(color = Palette.TextSecondary))

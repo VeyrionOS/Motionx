@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// SPDX-FileCopyrightText: 2026 CapCraft contributors
+// SPDX-FileCopyrightText: 2026 Veyrion (Motionx)
 
 //! Auto reframe: a clip zoomed in to fill the frame - whatever its shape
 //! against the frame's - and moved so the person in it stays in view.
 //!
-//! The person model finds the person in the clip's stretch of its file
-//! (the masks Remove BG keeps, fetched and found the first time); the
-//! middle of its mask twice a second, evened out with its neighbours, is the
-//! point the frame follows, and it becomes the clip's position keys, never
-//! so far that the frame's edge shows past the picture. One undo step.
+//! The local person model finds the person in the clip's stretch of its file
+//! (the masks Remove BG keeps); the middle of its mask twice a second, evened
+//! out with its neighbours, is the point the frame follows, and it becomes the
+//! clip's position keys, never so far that the frame's edge shows past the
+//! picture. One undo step.
 
 use std::sync::Arc;
 
@@ -162,7 +162,7 @@ impl MobileSession {
         };
         cutouts.analyse(&request, &mut |progress| match progress {
             Progress::Fetching { received, total } => {
-                listener.on_progress(received as f32 / total.max(1) as f32, "download".to_owned())
+                listener.on_progress(received as f32 / total.max(1) as f32, "load".to_owned())
             }
             Progress::Analysing(done) => listener.on_progress(done * 0.9, "work".to_owned()),
         })?;

@@ -57,7 +57,7 @@ fun IsolateVoicePanel(vm: EditorViewModel) {
     val listener = remember {
         object : SpeechListener {
             override fun onProgress(fraction: Float, stage: String) {
-                scope.launch(Dispatchers.Main) { job = (if (stage == "download") "Downloading the voice model" else "Isolating the voice") to fraction }
+                scope.launch(Dispatchers.Main) { job = (if (stage == "download") "Checking local voice model" else "Isolating the voice") to fraction }
             }
 
             override fun onDone(result: TimelineView?) {

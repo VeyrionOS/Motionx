@@ -295,6 +295,8 @@ export function App() {
           <div className="flex items-center gap-3">
             <MotionxIcon className="w-7 h-7 rounded-[8px]" />
             <span className="text-sm font-semibold tracking-[-0.02em] text-[#F4F6FA]">Motionx</span>
+            <span className="text-xs text-[#949CAE]" aria-hidden="true">·</span>
+            <span className="text-xs text-[#949CAE]">Veyrion</span>
           </div>
 
           <div className="flex items-center gap-6 text-xs text-[#949CAE]">

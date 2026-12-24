@@ -84,7 +84,7 @@ private fun readStrokes(vm: EditorViewModel, clipId: String) {
     CutoutBrush.reading = "Reading the stroke" to 0f
     val listener = object : SpeechListener {
         override fun onProgress(fraction: Float, stage: String) {
-            CutoutBrush.reading = (if (stage == "download") "Downloading the brush model" else "Reading the stroke") to fraction
+            CutoutBrush.reading = (if (stage == "download") "Loading local brush model" else "Reading the stroke") to fraction
         }
 
         override fun onDone(result: TimelineView?) {
@@ -117,7 +117,7 @@ fun CustomCutoutPanel(vm: EditorViewModel) {
     val listener = remember {
         object : SpeechListener {
             override fun onProgress(fraction: Float, stage: String) {
-                scope.launch(Dispatchers.Main) { progress = (if (stage == "download") "Downloading the model" else "Finding the subject") to fraction }
+                scope.launch(Dispatchers.Main) { progress = (if (stage == "download") "Loading local model" else "Finding the subject") to fraction }
             }
 
             override fun onDone(result: TimelineView?) {

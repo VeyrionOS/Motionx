@@ -46,7 +46,6 @@ import io.github.artcraftandroid.capcraft.core.SpeechModel
 import io.github.artcraftandroid.capcraft.core.TimelineView
 import io.github.artcraftandroid.capcraft.core.Voice
 import io.github.artcraftandroid.capcraft.core.cancelSpeech
-import io.github.artcraftandroid.capcraft.core.downloadSpeechModel
 import io.github.artcraftandroid.capcraft.core.voiceModels
 import io.github.artcraftandroid.capcraft.core.voices
 import io.github.artcraftandroid.capcraft.engine.Threads
@@ -146,19 +145,7 @@ fun EnterCaptionsPage(vm: EditorViewModel) {
                         .clickable(enabled = ready) {
                             val m = model
                             if (voiceover && m != null && !m.downloaded) {
-                                // the voice is fetched once, then the captions are made
-                                afterDownload = true
-                                busy = "Downloading the voice" to 0f
-                                runCatching {
-                                    downloadSpeechModel(m.id, m.family, listener(scope, vm, { busy = it }) {
-                                        refresh++
-                                        if (afterDownload) {
-                                            afterDownload = false
-                                            busy = null
-                                            make()
-                                        }
-                                    })
-                                }.onFailure { busy = null; afterDownload = false; vm.message = it.userMessage }
+                                vm.message = "Motionx runs offline. Local voice model not found on this device."
                             } else {
                                 make()
                             }
@@ -210,7 +197,7 @@ fun EnterCaptionsPage(vm: EditorViewModel) {
                 }
                 if (voiceover) {
                     Spacer(Modifier.height(10.dp))
-                    val size = model?.let { if (it.downloaded) "" else " · %.0f MB download".format(it.sizeBytes.toLong() / 1_048_576.0) }.orEmpty()
+                    val size = model?.let { if (it.downloaded) "" else " · local model required" }.orEmpty()
                     Text("Read by: Text to speech$size", style = Type.Small.copy(color = Palette.TextSecondary))
                     Spacer(Modifier.height(10.dp))
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -260,8 +247,8 @@ private fun listener(
         scope.launch(Dispatchers.Main) {
             onBusy(
                 when (stage) {
-                    "download" -> "Downloading the voice"
-                    "unpack" -> "Unpacking"
+                    "download" -> "Checking local voice"
+                    "unpack" -> "Preparing local voice"
                     "load" -> "Loading the voice"
                     else -> "Reading aloud"
                 } to fraction,

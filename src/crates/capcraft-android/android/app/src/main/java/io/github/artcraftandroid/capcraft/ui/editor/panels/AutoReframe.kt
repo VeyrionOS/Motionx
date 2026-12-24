@@ -59,7 +59,7 @@ fun AutoReframePanel(vm: EditorViewModel) {
     val listener = remember {
         object : SpeechListener {
             override fun onProgress(fraction: Float, stage: String) {
-                scope.launch(Dispatchers.Main) { job = (if (stage == "download") "Downloading the model" else "Finding the person") to fraction }
+                scope.launch(Dispatchers.Main) { job = (if (stage == "download") "Loading local model" else "Finding the person") to fraction }
             }
 
             override fun onDone(result: TimelineView?) {

@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Jareer and Concat contributors
-// SPDX-FileCopyrightText: 2026 CapCraft contributors
+// SPDX-FileCopyrightText: 2026 Veyrion (Motionx)
 
-//! Speech on the phone, all of it local: captions from what is said in the
-//! clips (whisper.cpp) and voices reading titles aloud (Kokoro and Pocket
-//! through sherpa-onnx). The models are downloaded on first use, checked
-//! against their digests, and kept in the engine's folder.
+//! Speech on the phone, strictly local and offline: captions from what is said
+//! in the clips (whisper.cpp) and voices reading titles aloud (Kokoro and Pocket
+//! through sherpa-onnx). Remote model downloads are disabled.
 
 use std::sync::{Arc, OnceLock};
 
@@ -13,7 +12,7 @@ use concat_project::Command;
 use concat_project::model::{ClipKind, TextStyle};
 use concat_speech::transcribe::TranscribeRequest;
 use concat_speech::tts::SpeakRequest;
-use concat_speech::{DownloadProgress, JobStage, Speech, Transcriber};
+use concat_speech::{JobStage, Speech, Transcriber};
 
 use crate::lanes::RowKind;
 use crate::session::MobileSession;
@@ -190,45 +189,20 @@ pub fn voices() -> Result<Vec<Voice>, MobileError> {
         .collect())
 }
 
-fn report_download(listener: &Arc<dyn SpeechListener>, progress: DownloadProgress) {
-    let fraction = if progress.total > 0 {
-        (progress.received as f32 / progress.total as f32).clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
-    let stage = if progress.unpacking {
-        "unpack"
-    } else {
-        "download"
-    };
-    listener.on_progress(fraction, stage.to_owned());
-}
-
-/// Downloads a caption model (whisper) or a voice model, on a thread of its
-/// own.
+/// Remote model downloads are disabled so Motionx remains completely offline.
+/// Preserves the UniFFI signature for compatibility with local model checks.
 #[uniffi::export]
 pub fn download_speech_model(
     id: String,
     family: String,
     listener: Arc<dyn SpeechListener>,
 ) -> Result<(), MobileError> {
-    let dirs = context()?.dirs.clone();
-    std::thread::Builder::new()
-        .name("capcraft-download".to_owned())
-        .spawn(move || {
-            let report = |progress: DownloadProgress| report_download(&listener, progress);
-            let result = if family == "whisper" {
-                transcriber().download_model(&dirs, &id, report)
-            } else {
-                speech().download_model(&dirs, &id, report)
-            };
-            match result {
-                Ok(()) => listener.on_done(None),
-                Err(message) => listener.on_failed(message),
-            }
-        })
-        .map_err(|error| MobileError::Failed(format!("could not start the download: {error}")))?;
-    Ok(())
+    let _ = (id, family);
+    let message =
+        "Motionx runs fully offline. Place the local speech model file on the device to use this feature."
+            .to_owned();
+    listener.on_failed(message.clone());
+    Err(MobileError::Failed(message))
 }
 
 /// Stops a download in progress.

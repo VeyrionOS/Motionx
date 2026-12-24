@@ -50,19 +50,29 @@ object Media {
         return uri.lastPathSegment?.substringAfterLast('/') ?: "media"
     }
 
-    fun safeName(name: String): String =
-        name.replace(Regex("[^A-Za-z0-9._ -]"), "_").trim().ifBlank { "media" }.take(80)
+    fun safeName(name: String): String {
+        val cleaned = name
+            .replace(Regex("[^A-Za-z0-9._ -]"), "_")
+            .trim()
+            .trimStart('.')
+            .replace("..", "_")
+            .trim()
+        return cleaned.ifBlank { "media" }.take(80)
+    }
 
     fun uniqueFile(dir: File, name: String): File {
         dir.mkdirs()
-        var f = File(dir, name)
+        val base = dir.canonicalFile
+        val safe = safeName(name)
+        var f = File(base, safe)
         var i = 1
-        val stem = name.substringBeforeLast('.')
-        val ext = name.substringAfterLast('.', "")
+        val stem = safe.substringBeforeLast('.')
+        val ext = safe.substringAfterLast('.', "")
         while (f.exists()) {
-            f = File(dir, if (ext.isEmpty()) "$stem ($i)" else "$stem ($i).$ext")
+            f = File(base, if (ext.isEmpty()) "$stem ($i)" else "$stem ($i).$ext")
             i++
         }
+        check(f.canonicalFile.parentFile == base) { "Invalid destination path." }
         return f
     }
 }

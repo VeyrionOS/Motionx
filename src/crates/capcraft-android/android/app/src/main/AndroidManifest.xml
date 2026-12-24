@@ -1,12 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- downloading the speech and cutout models, only when the user asks for those features -->
-    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Motionx runs strictly offline: no INTERNET permission is declared -->
     <!-- voice-overs -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- the media picker's grid of the phone's videos and photos, and files other apps open with
-         CapCraft by path; refused, the system's picker is used instead -->
+         Motionx by path; refused, the system's picker is used instead -->
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
@@ -26,7 +25,8 @@
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher"
         android:supportsRtl="true"
-        android:theme="@style/Theme.CapCraft">
+        android:theme="@style/Theme.CapCraft"
+        android:usesCleartextTraffic="false">
 
         <activity
             android:name=".MainActivity"

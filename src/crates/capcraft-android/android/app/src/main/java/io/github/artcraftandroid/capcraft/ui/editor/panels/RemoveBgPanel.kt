@@ -139,7 +139,7 @@ fun RemoveBgPanel(vm: EditorViewModel) {
         object : SpeechListener {
             override fun onProgress(fraction: Float, stage: String) {
                 scope.launch(Dispatchers.Main) {
-                    progress = (if (stage == "download") "Downloading the model" else "Removing the background") to fraction
+                    progress = (if (stage == "download") "Loading local model" else "Removing the background") to fraction
                 }
             }
 

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// SPDX-FileCopyrightText: 2026 CapCraft contributors
+// SPDX-FileCopyrightText: 2026 Veyrion (Motionx)
 
 //! Isolate voice: a clip's sound with everything but the voice taken out,
 //! by a small speech-enhancement network (GTCRN, through k2-fsa's
-//! sherpa-onnx), fetched the first time and run on the phone.
+//! sherpa-onnx), loaded strictly from local storage on the phone.
 //!
 //! The whole file's sound is read at the network's rate, cleaned, encoded
 //! and laid under the file's own picture (copied, not re-encoded); the clip
@@ -32,10 +32,8 @@ use crate::{MobileError, context};
 /// made from.
 pub const ISOLATED: &str = "capcraftIsolated";
 
-/// The network: its file, where it comes from, how big it is and its digest.
+/// The local speech-enhancement model file and its expected SHA-256 digest.
 const MODEL_FILE: &str = "gtcrn_simple.onnx";
-const MODEL_UPSTREAM: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download/speech-enhancement-models/gtcrn_simple.onnx";
-const MODEL_BYTES: u64 = 535_638;
 const MODEL_SHA256: &str = "e77603ac0c23dac3227dd2d7135b3a585cbee2679048aecfa886657d3ae1b534";
 
 fn cancelled() -> &'static AtomicBool {
@@ -49,8 +47,9 @@ pub fn cancel_isolate_voice() {
     cancelled().store(true, Ordering::Relaxed);
 }
 
-/// The network on disk, fetched and checked first when it is not there yet.
-pub(crate) fn model(progress: &mut dyn FnMut(f32)) -> Result<PathBuf, String> {
+/// Returns the local speech-enhancement model path after verifying its digest.
+/// Remote downloads are disabled so Motionx remains completely offline.
+pub(crate) fn model(_progress: &mut dyn FnMut(f32)) -> Result<PathBuf, String> {
     let folder = context()
         .map_err(|error| error.to_string())?
         .dirs
@@ -60,34 +59,9 @@ pub(crate) fn model(progress: &mut dyn FnMut(f32)) -> Result<PathBuf, String> {
     if path.is_file() && concat_host::models::verify(&path, MODEL_SHA256).is_ok() {
         return Ok(path);
     }
-    std::fs::create_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
-    let partial = folder.join(format!("{MODEL_FILE}.part"));
-    let mut last = String::from("no source to fetch it from");
-    for url in concat_host::models::sources(MODEL_FILE, MODEL_UPSTREAM) {
-        let fetched = concat_host::models::download(
-            &url,
-            &partial,
-            MODEL_BYTES,
-            cancelled(),
-            "Isolate voice was cancelled.",
-            &mut |received, total| progress(received as f32 / total.max(1) as f32),
-        );
-        match fetched.and_then(|_| concat_host::models::verify(&partial, MODEL_SHA256)) {
-            Ok(()) => {
-                std::fs::rename(&partial, &path)
-                    .map_err(|error| format!("{}: {error}", path.display()))?;
-                return Ok(path);
-            }
-            Err(error) => {
-                if cancelled().load(Ordering::Relaxed) {
-                    return Err(error);
-                }
-                let _ = std::fs::remove_file(&partial);
-                last = error;
-            }
-        }
-    }
-    Err(format!("The voice model could not be fetched: {last}"))
+    Err(format!(
+        "Motionx runs fully offline. The local voice model ({MODEL_FILE}) is not installed on this device."
+    ))
 }
 
 /// `samples` (mono, -1 to 1) as a sixteen-bit WAV file at `rate`.

@@ -1303,9 +1303,9 @@ private fun Page(title: String, onBack: () -> Unit, content: @Composable () -> U
 }
 
 /** Where the app's source lives. */
-private const val SOURCE_URL = "https://github.com/artcraft-android/capcraft-android"
+private const val SOURCE_URL = "https://github.com/VeyrionOS/Motionx-apk"
 
-/** What Motionx is, who made the engine under it, and that it is nobody else's app. */
+/** What Motionx is, its creator, and its offline open-source licence. */
 @Composable
 private fun AboutScreen(onBack: () -> Unit) {
     val context = LocalContext.current
@@ -1316,13 +1316,21 @@ private fun AboutScreen(onBack: () -> Unit) {
             MotionxMark(68.dp)
             Spacer(Modifier.height(16.dp))
             Text("Motionx", style = ink(28f, FontWeight.Bold))
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(4.dp))
+            Text("Created by Veyrion", style = ink(14f, FontWeight.Medium, Home.Muted))
+            Spacer(Modifier.height(4.dp))
             Text("Version $version", style = ink(13f, color = Home.Muted))
             Spacer(Modifier.height(28.dp))
             Text(
-                "A free video editor that keeps your work on your phone. Built on Concat's engine; free " +
-                    "software under the GNU Affero General Public License, version 3 or later.",
+                "A free, 100% offline video and photo editor that keeps every project and file on your " +
+                    "device. Built by Veyrion on the open-source Concat engine; free software under the " +
+                    "GNU Affero General Public License, version 3 or later.",
                 style = ink(13f, color = Home.Muted).copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center),
+            )
+            Spacer(Modifier.height(16.dp))
+            Text(
+                "No internet permission. No accounts. No tracking.",
+                style = ink(13f, FontWeight.Medium, Home.Ink).copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center),
             )
             Spacer(Modifier.height(16.dp))
             Text(

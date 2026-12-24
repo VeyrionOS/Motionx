@@ -50,7 +50,7 @@ fun EnhancePanel(vm: EditorViewModel) {
     val listener = remember {
         object : SpeechListener {
             override fun onProgress(fraction: Float, stage: String) {
-                scope.launch(Dispatchers.Main) { job = (if (stage == "download") "Downloading" else "Enhancing") to fraction }
+                scope.launch(Dispatchers.Main) { job = (if (stage == "download") "Loading local model" else "Enhancing") to fraction }
             }
 
             override fun onDone(result: TimelineView?) {

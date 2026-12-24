@@ -1,38 +1,41 @@
-CapCraft for Android
-Copyright (c) 2026 ArtCraft Team and the CapCraft contributors.
+Motionx for Android
+Copyright (c) 2026 Veyrion.
 
-This repository holds the Android app and the parts of Concat (https://github.com/jub0t/concat) it
-builds: the engine crates under src/crates/ and the phone build scripts under src/scripts/.
-Concat is copyright Jareer Abdullah and the Concat contributors. CapCraft and Concat are licensed
-under the GNU Affero General Public License, version 3 or (at your option) any later version
-(LICENSE). CapCraft is a modified build of Concat's engine, shipped under its own name and icon as
-Concat's trademark policy asks.
+Motionx is created and maintained by Veyrion as a fully offline video and photo editor for Android
+(https://github.com/VeyrionOS/Motionx-apk). It declares no INTERNET permission and sends no data
+outside the user's device.
 
-Third-party material
+Motionx is free software licensed under the GNU Affero General Public License, version 3 or (at
+your option) any later version (see LICENSE). It is a modified derivative work built on the
+open-source Concat engine (https://github.com/jub0t/concat), copyright Jareer Abdullah and the
+Concat contributors (AGPL-3.0-or-later), and incorporates portions of the prior Android UI wrapper
+under AGPL-3.0-or-later. All trademarks and app identity belong to Motionx / Veyrion; this notice
+preserves all required upstream and third-party copyright and license attributions.
+
+Third-party notices
 
 The engine's third-party notices (FFmpeg, whisper.cpp, ONNX Runtime, sherpa-onnx, fonts, models
-and more) are in THIRD_PARTY_NOTICES.md. The Android app's own are in
-src/crates/capcraft-android/NOTICE.md, and the app shows both.
+and more) are preserved in THIRD_PARTY_NOTICES.md. The Android app's third-party notices are in
+src/crates/capcraft-android/NOTICE.md. Both files are bundled inside the APK and viewable in
+Settings -> Licences.
 
-Android app (src/crates/capcraft-android):
-- Lucide icons (src/crates/capcraft-android/assets/icons) — ISC License. See
-  assets/icons/LICENSE-lucide.txt. The app turns them into Compose path data at build time.
-- Material Symbols (src/crates/capcraft-android/assets/icons-material) — Apache-2.0. See
-  assets/icons-material/LICENSE-material-symbols.txt.
-- The app icon's camera (src/crates/capcraft-android/android/app/src/main/res/drawable/ic_launcher_*,
-  docs/images/capcraft-512.png) — after Google's Material icons, Apache-2.0, redrawn with its body hollow.
-- UniFFI (https://github.com/mozilla/uniffi-rs) — MPL-2.0: the uniffi crate in the library, and the
-  generator of the Kotlin bindings (generated at build time, not committed).
+Android app components:
+- Lucide icons (src/crates/capcraft-android/assets/icons) — ISC License (assets/icons/LICENSE-lucide.txt).
+- Material Symbols (src/crates/capcraft-android/assets/icons-material) — Apache-2.0
+  (assets/icons-material/LICENSE-material-symbols.txt).
+- Motionx app icon (ic_launcher_foreground.xml, ic_launcher_background.xml) — original Motionx
+  geometric artwork by Veyrion.
+- UniFFI (https://github.com/mozilla/uniffi-rs) — MPL-2.0.
 - JNA (https://github.com/java-native-access/jna) — Apache-2.0 (dual-licensed with LGPL-2.1; used
   under Apache-2.0).
 - AndroidX, Jetpack Compose, Material 3 and kotlinx.coroutines — Apache-2.0.
 
-Built during the build, never in this repository:
+Libraries linked during APK build (not committed to this repository):
+- FFmpeg (LGPL-2.1-or-later), compiled from source for Android.
+- sherpa-onnx runtime libraries (Apache-2.0, Xiaomi Corporation / k2-fsa).
 
-- FFmpeg (LGPL-2.1-or-later), compiled from source by src/scripts/ffmpeg-mobile.sh.
-- sherpa-onnx runtime libraries (Apache-2.0, Xiaomi Corporation / k2-fsa), fetched by
-  src/scripts/sherpa-mobile.sh.
-
-Downloaded at runtime, only when the user asks, never in this repository or the app: speech
-recognition, voice, background removal and picture enhancement models, each under the licence
-listed in THIRD_PARTY_NOTICES.md.
+Offline AI models:
+Motionx disables all runtime internet downloads. Speech recognition, voice synthesis, voice
+isolation, background removal, and picture enhancement run strictly using local model files
+placed on the device or bundled at build time. Model attributions remain preserved in
+THIRD_PARTY_NOTICES.md.

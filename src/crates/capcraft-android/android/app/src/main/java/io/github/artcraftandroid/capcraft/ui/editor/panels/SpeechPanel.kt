@@ -39,7 +39,6 @@ import io.github.artcraftandroid.capcraft.core.TimelineView
 import io.github.artcraftandroid.capcraft.core.Voice
 import io.github.artcraftandroid.capcraft.core.cancelSpeech
 import io.github.artcraftandroid.capcraft.core.captionModels
-import io.github.artcraftandroid.capcraft.core.downloadSpeechModel
 import io.github.artcraftandroid.capcraft.core.voiceModels
 import io.github.artcraftandroid.capcraft.core.voices
 import io.github.artcraftandroid.capcraft.engine.Threads
@@ -109,8 +108,8 @@ fun SpeechPanel(vm: EditorViewModel, captions: Boolean, clipId: String?) {
             override fun onProgress(fraction: Float, stage: String) {
                 scope.launch(Dispatchers.Main) {
                     val label = when (stage) {
-                        "download" -> "Downloading"
-                        "unpack" -> "Unpacking"
+                        "download" -> "Checking local model"
+                        "unpack" -> "Preparing local model"
                         "read" -> "Reading the sound"
                         "load" -> "Loading"
                         else -> if (captions) "Recognizing" else "Generating"
@@ -171,7 +170,7 @@ fun SpeechPanel(vm: EditorViewModel, captions: Boolean, clipId: String?) {
                         "base.en" -> "English"
                         else -> m.label
                     }
-                    Chip("$label · ${mb(m.sizeBytes)}${if (m.downloaded) "" else " ↓"}", i == model) { model = i }
+                    Chip("$label · ${mb(m.sizeBytes)}${if (m.downloaded) "" else " · missing"}", i == model) { model = i }
                 }
             }
             if (!captions) {
@@ -207,7 +206,7 @@ fun SpeechPanel(vm: EditorViewModel, captions: Boolean, clipId: String?) {
                     val ready = m?.downloaded == true
                     val label = when {
                         m == null -> "…"
-                        !ready -> "Download (${mb(m.sizeBytes)})"
+                        !ready -> "Local model required (${mb(m.sizeBytes)})"
                         captions -> "Generate"
                         else -> "Generate"
                     }
@@ -217,9 +216,7 @@ fun SpeechPanel(vm: EditorViewModel, captions: Boolean, clipId: String?) {
                             .clickable(enabled = m != null) {
                                 val target = m ?: return@clickable
                                 if (!target.downloaded) {
-                                    job = Job.Running("Downloading", 0f)
-                                    runCatching { downloadSpeechModel(target.id, target.family, listener) }
-                                        .onFailure { job = Job.Idle; vm.message = it.userMessage }
+                                    vm.message = "Motionx runs offline. Local model not found on this device."
                                     return@clickable
                                 }
                                 val s = vm.session ?: return@clickable
@@ -245,7 +242,7 @@ fun SpeechPanel(vm: EditorViewModel, captions: Boolean, clipId: String?) {
                     ) { Text(label, style = Type.BodyStrong.copy(color = if (m == null) Palette.TextSecondary else Palette.OnAccent)) }
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        "Runs on this phone. The model is downloaded once.",
+                        "Runs 100% offline on this device using local models.",
                         style = Type.Tiny,
                     )
                 }

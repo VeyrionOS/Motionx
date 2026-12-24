@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// SPDX-FileCopyrightText: 2026 CapCraft contributors
+// SPDX-FileCopyrightText: 2026 Veyrion (Motionx)
 
-//! Enhance: a clearer copy of a clip's picture, made on the phone by the
-//! engine's restoration model (fetched the first time), which the clip
-//! then shows; switched off, the clip shows its original again without the
-//! model running a second time. A photo takes a moment; footage goes frame
-//! by frame and takes a good while.
+//! Enhance: a clearer copy of a clip's picture, made locally on the phone by
+//! the engine's restoration model, which the clip then shows; switched off,
+//! the clip shows its original again without the model running a second time.
+//! A photo takes a moment; footage goes frame by frame and takes a good while.
 
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
@@ -113,7 +112,7 @@ impl MobileSession {
                 };
                 let made = service.enhance(&request, &mut |progress| match progress {
                     Progress::Fetching { received, total } => listener
-                        .on_progress(received as f32 / total.max(1) as f32, "download".to_owned()),
+                        .on_progress(received as f32 / total.max(1) as f32, "load".to_owned()),
                     Progress::Analysing(fraction) => {
                         listener.on_progress(fraction, "work".to_owned())
                     }

@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Jareer and Concat contributors
-// SPDX-FileCopyrightText: 2026 CapCraft contributors
+// SPDX-FileCopyrightText: 2026 Veyrion (Motionx)
 
 //! Removing a picture's background: the clip gets a cutout (one undo step),
-//! then the masks are found on the phone by the engine's segmentation
-//! models, downloaded on first use, frame by frame for footage. A smart
-//! stroke of a custom cutout is read the same way, by the brush model: the
-//! thing under it found in its frame and followed along the clip.
+//! then the masks are found locally on the phone by the engine's segmentation
+//! models, frame by frame for footage. A smart stroke of a custom cutout is
+//! read the same way, by the local brush model.
 
 use std::sync::{Arc, OnceLock};
 
@@ -32,7 +31,7 @@ fn brushes() -> Result<&'static Brushes, MobileError> {
     Ok(ONE.get_or_init(|| Brushes::new(&data)))
 }
 
-/// What a job reports, as a listener hears it: a download's share, then the work's.
+/// What a job reports, as a listener hears it.
 fn reported(listener: &dyn SpeechListener, progress: Progress) {
     match progress {
         Progress::Fetching { received, total } => listener.on_progress(
@@ -41,7 +40,7 @@ fn reported(listener: &dyn SpeechListener, progress: Progress) {
             } else {
                 0.0
             },
-            "download".to_owned(),
+            "load".to_owned(),
         ),
         Progress::Analysing(done) => listener.on_progress(done, "work".to_owned()),
     }

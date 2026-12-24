@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish = false
-description = "CapCraft on phones: Concat's engine as a native library with Kotlin bindings (UniFFI); the Android app is in android/."
+description = "Motionx for Android by Veyrion: offline video editor engine as a native library with Kotlin bindings (UniFFI); the Android app is in android/."
 
 [lib]
 name = "capcraft_android"
